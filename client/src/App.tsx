@@ -529,7 +529,11 @@ export default function App() {
           isHost={Boolean(desktop) || Boolean(snap.isHost)}
           onAction={sendAction}
           onSound={toggleSound}
-          onHome={offline || snap.mode === "local" ? toSetup : leaveOnline}
+          onHome={
+            offline || snap.mode === "local" || Boolean(desktop) || Boolean(snap.isHost)
+              ? toSetup
+              : leaveOnline
+          }
           onSetup={toSetup}
         />
       )}

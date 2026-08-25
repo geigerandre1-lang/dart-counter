@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.1.1] - 2026-08-25
+
+### Behoben
+
+- Online: „Beenden“ hat nur den Raum verlassen, das Match lief weiter (Raumcode setzte das Spiel fort). Der Host geht jetzt wie offline zurück zur Match-Einrichtung und beendet das Spiel.
+
 ## [1.1.0] - 2026-08-25
 
 Erstes versioniertes Release (vorher nur rolling `latest` ohne Historie).

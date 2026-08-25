@@ -558,6 +558,72 @@ describe("online rooms stay isolated", () => {
   });
 });
 
+describe("toSetup ends the match", () => {
+  it("host returns the room to setup; rejoining does not continue the match", async () => {
+    const started = await startServer({
+      port: 39341,
+      host: "127.0.0.1",
+      mode: "online",
+      dbPath: tmpDb(),
+      publicDir: null,
+    });
+    const sockets: WebSocket[] = [];
+    try {
+      const host = await openWs(started.port);
+      sockets.push(host);
+      const created = waitType(host, "snapshot");
+      host.send(
+        JSON.stringify({
+          type: "createRoom",
+          mode: "online",
+          password: getAdminPassword(),
+        }),
+      );
+      const createdMsg = (await created) as {
+        snapshot?: { code?: string; isHost?: boolean; match?: unknown; phase?: string };
+      };
+      const code = createdMsg.snapshot?.code;
+      expect(code).toBeTruthy();
+      expect(createdMsg.snapshot?.isHost).toBe(true);
+
+      const startedSnap = waitType(host, "snapshot");
+      host.send(JSON.stringify({ type: "startMatch" }));
+      const live = (await startedSnap) as { snapshot?: { match?: unknown; phase?: string } };
+      expect(live.snapshot?.match).toBeTruthy();
+      expect(live.snapshot?.phase).toBe("match");
+
+      const ended = waitType(host, "snapshot");
+      host.send(JSON.stringify({ type: "toSetup" }));
+      const setup = (await ended) as { snapshot?: { match?: unknown; phase?: string } };
+      expect(setup.snapshot?.match).toBeNull();
+      expect(setup.snapshot?.phase).toBe("setup");
+
+      const guest = await openWs(started.port);
+      sockets.push(guest);
+      const joined = waitType(guest, "snapshot");
+      guest.send(JSON.stringify({ type: "joinRoom", code }));
+      const guestSnap = (await joined) as { snapshot?: { match?: unknown; phase?: string; isHost?: boolean } };
+      expect(guestSnap.snapshot?.phase).toBe("setup");
+      expect(guestSnap.snapshot?.match).toBeNull();
+      expect(guestSnap.snapshot?.isHost).toBe(false);
+
+      const denied = waitType(guest, "error");
+      guest.send(JSON.stringify({ type: "toSetup" }));
+      const err = (await denied) as { message?: string };
+      expect(err.message).toMatch(/Host/);
+    } finally {
+      for (const socket of sockets) {
+        try {
+          socket.close();
+        } catch {
+          /* ignore */
+        }
+      }
+      await started.close();
+    }
+  });
+});
+
 describe("Hostinger CJS entry", () => {
   it("server.cjs is require-safe CommonJS", () => {
     const src = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "server.cjs"), "utf8");

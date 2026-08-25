@@ -105,9 +105,11 @@ export default function Overlay({
           <button className="pad-btn bg-ink-600 text-white" onClick={onRematch}>
             Neues Match (gleiche Einstellungen)
           </button>
-          <button className="pad-btn bg-ink-900 text-slate-200" onClick={onSetup}>
-            Abbruch
-          </button>
+          {isHost && (
+            <button className="pad-btn bg-ink-900 text-slate-200" onClick={onSetup}>
+              Abbruch
+            </button>
+          )}
         </div>
       </div>
     </div>

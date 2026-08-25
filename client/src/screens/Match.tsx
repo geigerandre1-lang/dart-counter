@@ -107,7 +107,7 @@ export default function Match({
     >
       <header className="safe-pad flex items-center justify-between gap-3 border-b border-white/10 px-4 py-3 landscape:lg:col-span-2">
         <button className="text-xs font-bold uppercase tracking-widest text-slate-400" onClick={onHome}>
-          {offline ? "Neues Spiel" : "Beenden"}
+          {offline || isHost ? "Neues Spiel" : "Verlassen"}
         </button>
         <div className="min-w-0 flex-1 text-center">
           <div className="text-[10px] font-black uppercase tracking-[0.35em] text-amber-glow">
@@ -395,7 +395,7 @@ export default function Match({
               Schließen
             </button>
             <button className="pad-btn mt-2 w-full bg-ink-900 text-slate-300" onClick={onHome}>
-              {offline ? "Neues Spiel einrichten" : "Zur Startseite"}
+              {offline || isHost ? "Neues Spiel einrichten" : "Zur Startseite"}
             </button>
           </div>
         </div>

@@ -873,6 +873,10 @@ async function bootServer(options: StartServerOptions = {}): Promise<StartedServ
         }
 
         if (msg.type === "toSetup") {
+          if (joined.hostClientId && clientId !== joined.hostClientId) {
+            send(ws, { type: "error", message: "Nur der Host kann das Match beenden." });
+            return;
+          }
           finalizeMatch(joined.match, joined);
           joined.match = null;
           broadcast(joined, runtime.port, DEPLOY_MODE);
