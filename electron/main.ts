@@ -19,7 +19,10 @@ import {
   savePrefs,
   statsDbPath,
   configuredAdminPassword,
+  configuredAutodartsUrl,
 } from "./prefs.js";
+import { APP_VERSION } from "../shared/index.js";
+import { autodartsStateUrl } from "../shared/autodarts.js";
 
 export interface DesktopSession {
   mode: "offline" | "online";
@@ -83,6 +86,7 @@ function desktopState() {
     adminPasswordSet: Boolean(configuredAdminPassword(prefs)),
     adminPassword: configuredAdminPassword(prefs) || "",
     adminToken: issuedAdminToken && adminTokenValid(issuedAdminToken) ? issuedAdminToken : null,
+    autodartsUrl: configuredAutodartsUrl(prefs),
   };
 }
 
@@ -252,6 +256,7 @@ function createWindow(): BrowserWindow {
   const kiosk = isKioskPreferred();
 
   const win = new BrowserWindow({
+    title: `Steeldart Dart-Counter ${APP_VERSION}`,
     width: Math.max(1100, Math.min(width, 1400)),
     height: Math.max(700, Math.min(height, 900)),
     fullscreen: kiosk,
@@ -416,6 +421,7 @@ function registerIpc(): void {
         boardName?: string;
         resetBoard?: boolean;
         adminPassword?: string;
+        autodartsUrl?: string;
       },
     ) => {
     const remoteUrl = typeof patch?.remoteUrl === "string" ? patch.remoteUrl.trim() : configuredRemoteUrl();
@@ -439,11 +445,30 @@ function registerIpc(): void {
         typeof patch?.adminPassword === "string"
           ? patch.adminPassword.trim() || prev.adminPassword
           : prev.adminPassword,
+      autodartsUrl:
+        typeof patch?.autodartsUrl === "string" ? patch.autodartsUrl.trim() || prev.autodartsUrl : prev.autodartsUrl,
     });
     if (!remoteUrl && session?.mode === "online") {
       await disconnectSession();
     }
     return { ok: true as const, state: desktopState(), prefs: next };
+  });
+
+  ipcMain.handle("desktop:autodartsState", async (_evt, url?: string) => {
+    const target = autodartsStateUrl(String(url ?? configuredAutodartsUrl()));
+    try {
+      const res = await fetch(target, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) {
+        return { ok: false as const, error: `Board Manager antwortet nicht (HTTP ${res.status}).` };
+      }
+      const state = (await res.json()) as unknown;
+      return { ok: true as const, state };
+    } catch {
+      return {
+        ok: false as const,
+        error: "Autodarts Board Manager nicht erreichbar. URL und Netz prüfen.",
+      };
+    }
   });
 
   ipcMain.handle("desktop:listTeams", async () => {

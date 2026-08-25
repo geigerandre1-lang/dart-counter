@@ -10,4 +10,4 @@ After shipping app code changes, rebuild locally when you need to test the packa
 - Windows: `npm run dist:win` → `release/*.exe`
 - Raspberry Pi (linux-arm64): `npm run dist:pi` (or `dist:pi:arm64` / `dist:pi:native` on ARM)
 
-**Do not commit binaries** (`release/` is gitignored). CI on `master` publishes both to the rolling GitHub Release **Portable Builds (aktuell)** (`latest`): Windows portable `.exe` and linux-arm64 `.zip` / `.tar.gz`. Do not kill a `dist:win` or `dist:pi` already running in another terminal.
+**Do not commit binaries** (`release/` is gitignored). CI on `master` publishes a versioned GitHub Release `v${package.json version}` (notes from `CHANGELOG.md`) and updates the rolling tag `latest`. Bump `package.json` and add a CHANGELOG section for each release. Do not kill a `dist:win` or `dist:pi` already running in another terminal.

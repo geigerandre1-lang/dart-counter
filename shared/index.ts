@@ -5,11 +5,13 @@ export type {
   ClubRef,
   TeamRef,
   CricketOptions,
+  CricketScoring,
   DartThrow,
   EliminationOptions,
   GameType,
   InMode,
   InputMode,
+  InputSource,
   LegReport,
   LegState,
   MatchConfig,
@@ -22,7 +24,17 @@ export type {
   Visit,
   X01Options,
 } from "./types.js";
-export { STANDARD_CRICKET_NUMBERS, X01_PRESETS } from "./types.js";
+export { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS, X01_PRESETS } from "./types.js";
+export type { AutodartsBoardState, AutodartsThrow } from "./autodarts.js";
+export {
+  autodartsSignature,
+  autodartsStateUrl,
+  autodartsStatusLabel,
+  dartFromAutodartsSegment,
+  isAutodartsTakeout,
+  normalizeAutodartsUrl,
+  parseAutodartsState,
+} from "./autodarts.js";
 export {
   ALL_DARTS,
   cricketTargets,
@@ -63,6 +75,7 @@ export type {
   WsServerMessage,
 } from "./protocol.js";
 export { isLiveMonitorMatch, LIVE_MONITOR_STATUSES, monitorBoardLabel, STEELDART_APP } from "./protocol.js";
+export { APP_VERSION } from "./version.js";
 export {
   apiOriginFromPage,
   isMonitorPath,

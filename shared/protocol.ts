@@ -7,6 +7,7 @@ export const STEELDART_APP = "steeldart-counter";
 
 export interface ServerInfo {
   app?: string;
+  version?: string;
   mode: DeployMode;
   port: number;
   lanUrls: string[];

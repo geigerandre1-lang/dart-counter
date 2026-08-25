@@ -17,6 +17,7 @@ import {
   preferLanUrl,
   ROOM_IDLE_MS,
   STEELDART_APP,
+  APP_VERSION,
   type ClientAction,
   type LocalSave,
   type MatchConfig,
@@ -380,6 +381,7 @@ async function bootServer(options: StartServerOptions = {}): Promise<StartedServ
   app.get("/api/info", (_req, res) => {
     res.json({
       app: STEELDART_APP,
+      version: APP_VERSION,
       mode: DEPLOY_MODE,
       port: runtime.port,
       // Online/hosted: never advertise LAN :3000 — browsers stay same-origin.

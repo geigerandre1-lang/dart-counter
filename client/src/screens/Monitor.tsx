@@ -10,7 +10,7 @@ import {
 } from "@shared/index";
 import { useEffect, useState } from "react";
 import LivePlayerName from "../components/LivePlayerName";
-import { GAME_LABELS, marksGlyph } from "../lib/labels";
+import { GAME_LABELS, cricketGameLabel, marksGlyph } from "../lib/labels";
 import { discoverServerInfo } from "../lib/statsApi";
 
 type View =
@@ -220,13 +220,13 @@ function Pips({ won, toWin, label }: { won: number; toWin: number; label: string
 function CricketStrip({ state, player }: { state: MatchState; player: PlayerLegState }) {
   const targets = cricketNumbers(state.config.cricket);
   return (
-    <div className="grid grid-cols-7 gap-px border-t border-white/10 bg-black/30 px-1 py-1">
+    <div className="grid grid-cols-7 gap-px border-t border-white/10 bg-black/30 px-1 py-1.5">
       {targets.map((n) => {
         const marks = player.marks[String(n)] ?? 0;
         return (
           <div key={n} className={`text-center ${marks >= 3 ? "text-[#e1b53a]" : "text-white/55"}`}>
-            <div className="text-[9px] font-bold uppercase">{n === 25 ? "Bull" : n}</div>
-            <div className="num-display text-sm">{marksGlyph(marks)}</div>
+            <div className="text-[10px] font-bold uppercase">{n === 25 ? "Bull" : n}</div>
+            <div className="num-display text-lg sm:text-xl">{marksGlyph(marks)}</div>
           </div>
         );
       })}
@@ -237,7 +237,14 @@ function CricketStrip({ state, player }: { state: MatchState; player: PlayerLegS
 function heroValue(state: MatchState, leg: PlayerLegState): string {
   const game = state.config.gameType;
   if (game === "x01" || game === "elimination") return String(leg.remaining);
-  if (game === "cricket") return String(leg.cricketScore);
+  if (game === "cricket") {
+    if (state.config.cricket.scoring === "noScore") {
+      const targets = cricketNumbers(state.config.cricket);
+      const closed = targets.filter((n) => (leg.marks[String(n)] ?? 0) >= 3).length;
+      return `${closed}/${targets.length}`;
+    }
+    return String(leg.cricketScore);
+  }
   if (game === "clock") {
     if (leg.clockFinished) return "Fertig";
     return leg.nextTarget === 25 ? "Bull" : String(leg.nextTarget);
@@ -247,6 +254,7 @@ function heroValue(state: MatchState, leg: PlayerLegState): string {
 
 function gameCaption(state: MatchState): string {
   if (state.config.gameType === "x01") return String(state.config.x01.startScore);
+  if (state.config.gameType === "cricket") return cricketGameLabel(state.config.cricket.scoring);
   return GAME_LABELS[state.config.gameType];
 }
 

@@ -1,6 +1,8 @@
 export type GameType = "x01" | "cricket" | "elimination" | "clock" | "shanghai";
 
 export type InputMode = "single" | "total";
+export type InputSource = "pad" | "autodarts";
+export type CricketScoring = "normal" | "cutThroat" | "noScore";
 
 export type InMode = "straight" | "double";
 export type OutMode = "straight" | "double" | "master";
@@ -41,6 +43,7 @@ export interface X01Options {
 export interface CricketOptions {
   numbers: number[];
   includeBull: boolean;
+  scoring?: CricketScoring;
 }
 
 export interface EliminationOptions {
@@ -66,6 +69,10 @@ export interface MatchConfig {
   legsToWinSet: number;
   setsToWin: number;
   inputMode: InputMode;
+  /** Who feeds darts: on-screen pad (default) or Autodarts Board Manager. */
+  inputSource: InputSource;
+  /** Board Manager origin, e.g. http://192.168.1.50:3180 */
+  autodartsUrl: string;
   x01: X01Options;
   cricket: CricketOptions;
   elimination: EliminationOptions;
@@ -172,6 +179,7 @@ export type ClientAction =
   | { type: "ACKNOWLEDGE" }
   | { type: "REMATCH" }
   | { type: "SET_INPUT_MODE"; mode: InputMode }
+  | { type: "SET_INPUT_SOURCE"; source: InputSource }
   | { type: "SET_LEG_STARTER"; playerIndex: number }
   | { type: "REOPEN_BULL_UP" };
 
@@ -180,5 +188,7 @@ export type ActionResult =
   | { ok: false; error: string; state: MatchState };
 
 export const STANDARD_CRICKET_NUMBERS = [20, 19, 18, 17, 16, 15] as const;
+
+export const DEFAULT_AUTODARTS_URL = "http://127.0.0.1:3180";
 
 export const X01_PRESETS = [301, 501, 701, 901] as const;

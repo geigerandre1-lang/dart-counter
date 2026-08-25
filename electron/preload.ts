@@ -26,7 +26,9 @@ contextBridge.exposeInMainWorld("steeldartDesktop", {
     boardName?: string;
     resetBoard?: boolean;
     adminPassword?: string;
+    autodartsUrl?: string;
   }) => ipcRenderer.invoke("desktop:saveSettings", patch),
+  autodartsState: (url?: string) => ipcRenderer.invoke("desktop:autodartsState", url),
   listPlayers: () => ipcRenderer.invoke("desktop:listPlayers"),
   createPlayer: (name: string, passNr?: string | null) => ipcRenderer.invoke("desktop:createPlayer", name, passNr),
   listTeams: () => ipcRenderer.invoke("desktop:listTeams"),

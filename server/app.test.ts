@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { STEELDART_APP, deployModeFromEnv, startServer } from "./app.js";
 import { getAdminPassword, issueAdminToken } from "./admin.js";
+import { APP_VERSION } from "../shared/index.js";
 import { openStatsStore } from "./store.js";
 
 const dirs: string[] = [];
@@ -72,8 +73,9 @@ describe("REST stats API", () => {
       expect(Array.isArray(days.spieltage)).toBe(true);
 
       const infoRes = await fetch(`http://127.0.0.1:${started.port}/api/info`);
-      const info = (await infoRes.json()) as { port: number; app: string };
+      const info = (await infoRes.json()) as { port: number; app: string; version?: string };
       expect(info.app).toBe(STEELDART_APP);
+      expect(info.version).toBe(APP_VERSION);
       expect(info.port).toBe(started.port);
     } finally {
       await started.close();

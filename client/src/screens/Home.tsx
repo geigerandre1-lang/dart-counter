@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import AppVersion from "../components/AppVersion";
 import { TOKEN_KEY } from "../lib/adminSession";
 
 interface Props {
@@ -167,6 +168,7 @@ export default function Home({ onCreate, onJoin, error, serverUrl, apiBase = "",
             </>
           ) : null}
         </p>
+        <AppVersion className="mt-2" />
       </header>
 
       <div className="grid gap-4">

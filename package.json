@@ -1,6 +1,6 @@
 {
   "name": "steeldart-counter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "main": "server.cjs",
   "description": "Steeldart Dart-Counter – offline (Raspberry Pi) und online mit Räumen",
@@ -29,7 +29,8 @@
     "dist:pi:native": "npm run build && npx --yes electron-builder --linux dir tar.gz --arm64 --armv7l --publish never",
     "dist": "npm run dist:win && npm run dist:pi",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "release-notes": "node scripts/release-notes.mjs"
   },
   "build": {
     "appId": "de.steeldart.counter",

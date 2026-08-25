@@ -6,7 +6,7 @@ import {
   type MatchState,
   type PlayerLegState,
 } from "@shared/index";
-import { marksGlyph } from "../lib/labels";
+import { cricketGameLabel } from "../lib/labels";
 import LivePlayerName from "./LivePlayerName";
 
 interface Props {
@@ -47,7 +47,13 @@ function PlayerCard({
             nameClassName="text-xs font-bold uppercase tracking-[0.2em] text-white/50"
             teamClassName="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-glow/80"
           />
-          <Headline game={game} leg={leg} compact={compact} knocked={knocked} />
+          <Headline
+            game={game}
+            leg={leg}
+            compact={compact}
+            knocked={knocked}
+            hideScore={game === "cricket" && state.config.cricket.scoring === "noScore"}
+          />
         </div>
         <div className="shrink-0 text-right">
           <p className="text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">Stand</p>
@@ -57,7 +63,7 @@ function PlayerCard({
       {knocked && (
         <p className="mt-2 text-xs font-black uppercase tracking-[0.2em] text-crimson">Auf 0!</p>
       )}
-      {game === "cricket" && <CricketMarks state={state} player={leg} />}
+      {game === "cricket" && !compact && <CricketMarks state={state} player={leg} />}
       <p className="mt-2 min-h-[1.25rem] text-sm text-white/45">
         {last
           ? `Letzte Aufnahme: ${last.bust ? "Bust" : last.kind === "total" ? last.total : formatVisit(last.darts)}${
@@ -74,11 +80,13 @@ function Headline({
   leg,
   compact,
   knocked,
+  hideScore,
 }: {
   game: MatchState["config"]["gameType"];
   leg: PlayerLegState;
   compact?: boolean;
   knocked?: boolean;
+  hideScore?: boolean;
 }) {
   if (game === "x01") {
     return (
@@ -88,6 +96,7 @@ function Headline({
     );
   }
   if (game === "cricket") {
+    if (hideScore) return null;
     return <p className="num-display text-5xl text-amber-glow sm:text-7xl">{leg.cricketScore}</p>;
   }
   if (game === "elimination") {
@@ -109,6 +118,17 @@ function Headline({
   );
 }
 
+function CricketMarkGlyph({ marks }: { marks: number }) {
+  if (marks <= 0) return null;
+  return (
+    <svg className="cricket-glyph" viewBox="0 0 32 32" aria-hidden>
+      {marks >= 3 ? <circle cx="16" cy="16" r="11.6" /> : null}
+      {marks >= 1 ? <line x1="10" y1="22" x2="22" y2="10" /> : null}
+      {marks >= 2 ? <line x1="10" y1="10" x2="22" y2="22" /> : null}
+    </svg>
+  );
+}
+
 function CricketMarks({ state, player }: { state: MatchState; player: PlayerLegState }) {
   const targets = cricketNumbers(state.config.cricket);
   return (
@@ -123,11 +143,114 @@ function CricketMarks({ state, player }: { state: MatchState; player: PlayerLegS
             }`}
           >
             <div className="text-[10px] font-bold uppercase">{n === 25 ? "Bull" : n}</div>
-            <div className="num-display text-lg">{marksGlyph(marks)}</div>
+            <div className="mt-1 flex justify-center">
+              <CricketMarkGlyph marks={marks} />
+            </div>
           </div>
         );
       })}
     </div>
+  );
+}
+
+function CricketBoard({ state }: { state: MatchState }) {
+  const targets = cricketNumbers(state.config.cricket);
+  const players = state.config.players ?? [];
+  const n = Math.max(1, players.length);
+  const scoring = state.config.cricket.scoring ?? "normal";
+  const showScore = scoring !== "noScore";
+  const active = state.currentLeg?.currentPlayerIndex ?? 0;
+
+  return (
+    <div className="cricket-board flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-white/10 bg-ink-800/80">
+      <div
+        className="grid min-h-0 flex-1"
+        style={{
+          gridTemplateColumns: `minmax(3.2rem, 0.7fr) repeat(${n}, minmax(0, 1fr))`,
+          gridTemplateRows: `auto repeat(${targets.length}, 1px minmax(0, 1fr))`,
+        }}
+      >
+        <div className="flex items-end justify-center px-1 pb-2 text-[10px] font-black uppercase tracking-[0.2em] text-slate-500">
+          {cricketGameLabel(scoring)}
+        </div>
+        {players.map((player, index) => {
+          const leg = state.currentLeg?.players[index];
+          const throwing = index === active && state.status === "playing";
+          const last = lastVisitForPlayer(state, player.id);
+          return (
+            <div
+              key={player.id || index}
+              className={`flex min-w-0 flex-col items-center justify-end border-l border-white/20 px-1 py-2 text-center ${
+                throwing ? "bg-amber-glow/15" : ""
+              }`}
+            >
+              <LivePlayerName
+                player={player}
+                nameClassName={`truncate text-[11px] font-bold uppercase tracking-[0.16em] sm:text-xs ${
+                  throwing ? "text-amber-glow" : "text-slate-300"
+                }`}
+                teamClassName="truncate text-[10px] font-bold uppercase tracking-[0.14em] text-amber-glow/70"
+              />
+              {showScore && (
+                <div className="num-display cricket-score mt-1 text-amber-glow">{leg?.cricketScore ?? 0}</div>
+              )}
+              <div className="mt-0.5 min-h-[1rem] truncate text-[10px] text-white/40">
+                {last ? formatVisit(last.darts) : " "}
+              </div>
+            </div>
+          );
+        })}
+        {targets.map((target) => (
+          <CricketTargetRow key={target} state={state} target={target} players={n} active={active} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function CricketTargetRow({
+  state,
+  target,
+  players,
+  active,
+}: {
+  state: MatchState;
+  target: number;
+  players: number;
+  active: number;
+}) {
+  const allClosed = Array.from({ length: players }, (_, index) => {
+    return (state.currentLeg?.players[index]?.marks[String(target)] ?? 0) >= 3;
+  }).every(Boolean);
+  const strike =
+    "relative after:pointer-events-none after:absolute after:inset-x-0 after:top-1/2 after:h-[2px] after:-translate-y-1/2 after:bg-white/45 after:content-['']";
+
+  return (
+    <>
+      <div className="col-span-full h-px bg-white/40" />
+      <div
+        className={`cricket-num flex items-center justify-center font-display ${
+          allClosed ? `text-slate-500 ${strike}` : "text-white"
+        }`}
+      >
+        {target === 25 ? "Bull" : target}
+      </div>
+      {Array.from({ length: players }, (_, index) => {
+        const marks = state.currentLeg?.players[index]?.marks[String(target)] ?? 0;
+        const closed = marks >= 3;
+        const throwing = index === active && state.status === "playing";
+        return (
+          <div
+            key={`${target}-${index}`}
+            className={`cricket-mark ${
+              throwing && !allClosed ? "bg-amber-glow/10" : ""
+            } ${allClosed ? `text-slate-500 ${strike}` : closed ? "text-amber-glow" : "text-white/80"}`}
+          >
+            <CricketMarkGlyph marks={marks} />
+          </div>
+        );
+      })}
+    </>
   );
 }
 
@@ -192,6 +315,13 @@ export function StandingsStrip({ state, className = "" }: Props & { className?: 
 
 export function Scoreboard({ state }: Props) {
   const round = currentLegRound(state);
+  if (state.config.gameType === "cricket") {
+    return (
+      <div className="flex min-h-0 flex-col overflow-hidden p-2 sm:p-3">
+        <CricketBoard state={state} />
+      </div>
+    );
+  }
   return (
     <div className="scroll-thin flex min-h-0 flex-col gap-3 overflow-auto p-3 sm:p-4">
       <div className="flex items-baseline justify-center gap-3 rounded-2xl bg-ink-800 px-4 py-3">

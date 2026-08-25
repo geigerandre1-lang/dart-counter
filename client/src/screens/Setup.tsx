@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import type { GameType, MatchConfig } from "@shared/index";
-import { STANDARD_CRICKET_NUMBERS, X01_PRESETS, randomCricketSet, toMatchPlayer } from "@shared/index";
+import type { CricketScoring, GameType, MatchConfig } from "@shared/index";
+import { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS, X01_PRESETS, randomCricketSet, toMatchPlayer } from "@shared/index";
 import JoinQr from "../components/JoinQr";
 import { createPlayer, fetchPlayers, fetchTeams, type RegisteredPlayer, type TeamTree } from "../lib/statsApi";
 
 const GAMES: { id: GameType; title: string; blurb: string }[] = [
   { id: "x01", title: "x01", blurb: "301 / 501 / 701 / 901" },
-  { id: "cricket", title: "Cricket", blurb: "15–20 + Bull, oder eigene Zahlen" },
+  { id: "cricket", title: "Cricket", blurb: "15–20 + Bull · Normal, CutThroat oder No Score" },
   { id: "elimination", title: "Elimination", blurb: "Aufzählen bis x01 – gleicher Score setzt Gegner auf 0" },
   { id: "clock", title: "Around the Clock", blurb: "1 → 20 → Bull" },
   { id: "shanghai", title: "Shanghai", blurb: "Immer die nächste Zahl; S+D+T gewinnt" },
@@ -122,6 +122,17 @@ export default function Setup({
   const configRef = useRef(config);
   onChangeRef.current = onChange;
   configRef.current = config;
+
+  useEffect(() => {
+    if (!desktop?.getState) return;
+    void desktop.getState().then((state) => {
+      const saved = (state.autodartsUrl ?? "").trim();
+      if (!saved) return;
+      const current = (configRef.current.autodartsUrl ?? "").trim();
+      if (current && current !== DEFAULT_AUTODARTS_URL) return;
+      onChangeRef.current({ ...configRef.current, autodartsUrl: saved });
+    });
+  }, [desktop]);
 
   useEffect(() => {
     void fetchPlayers(apiBase, desktop, origin)
@@ -284,6 +295,46 @@ export default function Setup({
             </button>
           ))}
         </div>
+      </section>
+
+      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
+        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Eingabe</h2>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Chip
+            active={config.inputSource !== "autodarts"}
+            onClick={() => onChange({ ...config, inputSource: "pad" })}
+          >
+            Tastatur
+          </Chip>
+          <Chip
+            active={config.inputSource === "autodarts"}
+            onClick={() => onChange({ ...config, inputSource: "autodarts" })}
+          >
+            Autodarts
+          </Chip>
+        </div>
+        {config.inputSource === "autodarts" && (
+          <>
+            <label className="block text-sm text-slate-400">Board Manager URL</label>
+            <input
+              value={config.autodartsUrl}
+              onChange={(e) => {
+                const autodartsUrl = e.target.value;
+                onChange({ ...config, autodartsUrl });
+                void desktop?.saveSettings?.({ autodartsUrl });
+              }}
+              placeholder="http://127.0.0.1:3180"
+              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4 outline-none ring-amber-glow/40 focus:ring"
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              Autodarts ist optional und muss oben angewählt werden. Die Desktop-App (Windows / Pi) liest den Board
+              Manager im selben Netz. Tastatur bleibt immer als Korrektur da.
+            </p>
+          </>
+        )}
+        {config.inputSource !== "autodarts" && (
+          <p className="text-xs text-slate-500">Treffer per Tastatur. Autodarts kannst du jederzeit dazuwählen.</p>
+        )}
       </section>
 
       <section className="mb-6 rounded-3xl bg-ink-800 p-5">
@@ -527,6 +578,46 @@ export default function Setup({
 
       {config.gameType === "cricket" && (
         <section className="mb-6 rounded-3xl bg-ink-800 p-5">
+          <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Cricket-Modus</h2>
+          <div className="mb-4 grid gap-2">
+            {(
+              [
+                {
+                  id: "normal" as const,
+                  title: "Normal",
+                  blurb: "Extra-Marks zählen für dich. Höchste Punkte gewinnen.",
+                },
+                {
+                  id: "cutThroat" as const,
+                  title: "CutThroat",
+                  blurb: "Extra-Marks zählen gegen offene Gegner. Niedrigste Punkte gewinnen.",
+                },
+                {
+                  id: "noScore" as const,
+                  title: "No Score",
+                  blurb: "Keine Punkte. Wer alle Zahlen schließt, gewinnt.",
+                },
+              ] satisfies { id: CricketScoring; title: string; blurb: string }[]
+            ).map((mode) => (
+              <button
+                key={mode.id}
+                type="button"
+                className={`rounded-2xl px-4 py-3 text-left ${
+                  (config.cricket.scoring ?? "normal") === mode.id ? "bg-amber-glow text-ink-950" : "bg-ink-700"
+                }`}
+                onClick={() => onChange({ ...config, cricket: { ...config.cricket, scoring: mode.id } })}
+              >
+                <div className="font-bold">{mode.title}</div>
+                <div
+                  className={`text-xs ${
+                    (config.cricket.scoring ?? "normal") === mode.id ? "text-ink-800" : "text-slate-400"
+                  }`}
+                >
+                  {mode.blurb}
+                </div>
+              </button>
+            ))}
+          </div>
           <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Cricket-Zahlen</h2>
           <div className="mb-3 flex flex-wrap gap-2">
             <Chip
@@ -535,7 +626,12 @@ export default function Setup({
                 STANDARD_CRICKET_NUMBERS.every((n) => config.cricket.numbers.includes(n)) &&
                 config.cricket.numbers.length === 6
               }
-              onClick={() => onChange({ ...config, cricket: { numbers: [...STANDARD_CRICKET_NUMBERS], includeBull: true } })}
+              onClick={() =>
+                onChange({
+                  ...config,
+                  cricket: { ...config.cricket, numbers: [...STANDARD_CRICKET_NUMBERS], includeBull: true },
+                })
+              }
             >
               Standard 15–20 + Bull
             </Chip>
@@ -543,7 +639,10 @@ export default function Setup({
               active={false}
               onClick={() => {
                 const set = randomCricketSet(true);
-                onChange({ ...config, cricket: { numbers: set.numbers, includeBull: set.includeBull } });
+                onChange({
+                  ...config,
+                  cricket: { ...config.cricket, numbers: set.numbers, includeBull: set.includeBull },
+                });
               }}
             >
               Zufällig (6 Zahlen ± Bull)

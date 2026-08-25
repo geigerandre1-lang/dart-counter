@@ -5,7 +5,9 @@ import type {
   ActionResult,
   ClientAction,
   CricketOptions,
+  CricketScoring,
   DartThrow,
+  InputSource,
   LegState,
   MatchConfig,
   MatchState,
@@ -13,7 +15,8 @@ import type {
   PlayerLegState,
   Visit,
 } from "../types.js";
-import { STANDARD_CRICKET_NUMBERS } from "../types.js";
+import { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS } from "../types.js";
+import { normalizeAutodartsUrl } from "../autodarts.js";
 
 const MAX_UNDO = 80;
 
@@ -78,8 +81,10 @@ export function createDefaultConfig(): MatchConfig {
     legsToWinSet: 3,
     setsToWin: 1,
     inputMode: "single",
+    inputSource: "pad",
+    autodartsUrl: DEFAULT_AUTODARTS_URL,
     x01: { startScore: 501, inMode: "straight", outMode: "double" },
-    cricket: { numbers: [...STANDARD_CRICKET_NUMBERS], includeBull: true },
+    cricket: { numbers: [...STANDARD_CRICKET_NUMBERS], includeBull: true, scoring: "normal" },
     elimination: { target: 501, inMode: "straight", outMode: "double", extreme: false },
     clock: { requireMode: "any" },
     shanghai: { endNumber: 7, shanghaiWins: true },
@@ -124,11 +129,17 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
   numbers = [...new Set(numbers)];
   if (numbers.length === 0) numbers = [...STANDARD_CRICKET_NUMBERS];
   const includeBull = raw.cricket?.includeBull !== false;
+  const scoring: CricketScoring =
+    raw.cricket?.scoring === "cutThroat" || raw.cricket?.scoring === "noScore"
+      ? raw.cricket.scoring
+      : "normal";
   const gameType = raw.gameType;
   let inputMode = raw.inputMode ?? "single";
   if (gameType === "cricket" || gameType === "clock" || gameType === "shanghai" || gameType === "elimination") {
     inputMode = "single";
   }
+  const inputSource: InputSource = raw.inputSource === "autodarts" ? "autodarts" : "pad";
+  const autodartsUrl = normalizeAutodartsUrl(raw.autodartsUrl) || DEFAULT_AUTODARTS_URL;
   return {
     gameType,
     players,
@@ -136,12 +147,14 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
     legsToWinSet,
     setsToWin,
     inputMode,
+    inputSource,
+    autodartsUrl,
     x01: {
       startScore,
       inMode: raw.x01?.inMode === "double" ? "double" : "straight",
       outMode: raw.x01?.outMode === "straight" || raw.x01?.outMode === "master" ? raw.x01.outMode : "double",
     },
-    cricket: { numbers, includeBull },
+    cricket: { numbers, includeBull, scoring },
     elimination: {
       target: elimTarget,
       inMode: elimRaw?.inMode === "double" ? "double" : "straight",
@@ -475,6 +488,7 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
   const idx = leg.currentPlayerIndex;
   const player = leg.players[idx]!;
   const targets = cricketNumbers(next.config.cricket);
+  const scoring = next.config.cricket.scoring ?? "normal";
 
   if (leg.currentVisit.length === 0) {
     leg.visitStartSnapshot = clone(leg.players);
@@ -490,10 +504,19 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
       const current = player.marks[key] ?? 0;
       if (current < 3) {
         player.marks[key] = current + 1;
-      } else {
-        const anyoneOpen = leg.players.some((p, i) => i !== idx && (p.marks[key] ?? 0) < 3);
-        if (anyoneOpen) {
-          player.cricketScore += segment;
+      } else if (scoring !== "noScore") {
+        if (scoring === "cutThroat") {
+          for (let i = 0; i < leg.players.length; i++) {
+            if (i === idx) continue;
+            if ((leg.players[i]!.marks[key] ?? 0) < 3) {
+              leg.players[i]!.cricketScore += segment;
+            }
+          }
+        } else {
+          const anyoneOpen = leg.players.some((p, i) => i !== idx && (p.marks[key] ?? 0) < 3);
+          if (anyoneOpen) {
+            player.cricketScore += segment;
+          }
         }
       }
       marksToAdd -= 1;
@@ -502,7 +525,7 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
 
   leg.currentVisit.push(dart);
 
-  if (cricketHasWon(player, leg.players, targets)) {
+  if (cricketHasWon(player, leg.players, targets, scoring)) {
     const total = leg.currentVisit.reduce((s, d) => s + pointsOf(d), 0);
     const visit: Visit = {
       playerId: next.config.players[idx]!.id,
@@ -528,9 +551,18 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
   return { ok: true, state: next };
 }
 
-function cricketHasWon(player: PlayerLegState, all: PlayerLegState[], targets: number[]): boolean {
+function cricketHasWon(
+  player: PlayerLegState,
+  all: PlayerLegState[],
+  targets: number[],
+  scoring: CricketScoring,
+): boolean {
   const closed = targets.every((n) => (player.marks[String(n)] ?? 0) >= 3);
   if (!closed) return false;
+  if (scoring === "noScore") return true;
+  if (scoring === "cutThroat") {
+    return all.every((p) => player.cricketScore <= p.cricketScore);
+  }
   return all.every((p) => player.cricketScore >= p.cricketScore);
 }
 
@@ -953,6 +985,16 @@ export function applyAction(state: MatchState, action: ClientAction): ActionResu
     return { ok: true, state: next };
   }
 
+  if (action.type === "SET_INPUT_SOURCE") {
+    const next = clone(state);
+    next.config.inputSource = action.source === "autodarts" ? "autodarts" : "pad";
+    if (next.config.inputSource === "autodarts") next.config.inputMode = "single";
+    const stack = undoStacks.get(state) ?? [];
+    undoStacks.set(next, stack);
+    next.canUndo = stack.length > 0;
+    return { ok: true, state: next };
+  }
+
   if (action.type === "ACKNOWLEDGE") {
     if (state.status === "matchOver") {
       return { ok: false, error: "Match ist beendet.", state };
@@ -1016,7 +1058,8 @@ export function applyAction(state: MatchState, action: ClientAction): ActionResu
   let result: ActionResult;
   if (action.type === "THROW_DART") result = applyThrow(state, action.dart);
   else if (action.type === "SET_VISIT_TOTAL") result = applyTotal(state, action.total);
-  else result = applyConfirm(state);
+  else if (action.type === "CONFIRM_VISIT") result = applyConfirm(state);
+  else return { ok: false, error: "Unbekannte Aktion.", state };
 
   if (!result.ok) return result;
   return { ok: true, state: pushUndo(state, result.state) };

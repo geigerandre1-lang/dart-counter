@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { app } from "electron";
 import { isFresh, pickBoardResume, storeBoardResume, type LocalSave, type OnlineResume } from "../shared/persist.js";
+import { DEFAULT_AUTODARTS_URL } from "../shared/types.js";
+import { normalizeAutodartsUrl } from "../shared/autodarts.js";
 
 export const DEFAULT_OFFLINE_PORT = 3000;
 
@@ -17,6 +19,7 @@ export interface DesktopPrefs {
   offlinePort?: number;
   boardId?: string;
   boardName?: string;
+  autodartsUrl?: string;
 }
 
 function prefsPath(): string {
@@ -87,6 +90,10 @@ export function savePrefs(patch: DesktopPrefs): DesktopPrefs {
 
 export function configuredRemoteUrl(prefs = loadPrefs()): string {
   return (prefs.remoteUrl ?? "").trim();
+}
+
+export function configuredAutodartsUrl(prefs = loadPrefs()): string {
+  return normalizeAutodartsUrl(prefs.autodartsUrl) || DEFAULT_AUTODARTS_URL;
 }
 
 export function isOnlineConfigured(prefs = loadPrefs()): boolean {

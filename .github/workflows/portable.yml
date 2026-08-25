@@ -25,6 +25,9 @@ jobs:
       - name: Install dependencies
         run: npm ci --include=optional
 
+      - name: Check changelog for this version
+        run: node scripts/release-notes.mjs
+
       - name: Verify electron-builder
         run: npx --yes electron-builder --version
 
@@ -85,11 +88,13 @@ jobs:
           retention-days: 90
 
   publish:
-    name: Rolling GitHub Release
+    name: GitHub Release
     needs: [dist-win, dist-pi]
     if: always() && needs.dist-win.result == 'success'
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -97,24 +102,36 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Publish rolling GitHub Release
+      - name: Version and notes
+        id: rel
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          node scripts/release-notes.mjs > release-notes.md
+          cat release-notes.md
+
+      - name: Publish versioned GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Portable Builds (aktuell)
-          body: |
-            Aktuelle portable Desktop-Apps. Werden bei jedem Push auf `master` ersetzt.
-
-            **Windows (x64):** `steeldart-counter-*-win-x64.exe` — doppelklicken, kein Installer.
-
-            **Raspberry Pi 4/5 (64-Bit, linux-arm64):** `steeldart-counter-*-linux-arm64.zip` (oder `.tar.gz`)
-            1. Entpacken (`unzip …` bzw. `tar -xzf …`)
-            2. `chmod +x steeldart-counter start.sh`
-            3. `./start.sh` oder `./steeldart-counter`
-
-            Commit: `${{ github.sha }}`
+          tag_name: v${{ steps.rel.outputs.version }}
+          name: Steeldart Dart-Counter ${{ steps.rel.outputs.version }}
+          body_path: release-notes.md
           files: artifacts/*
           fail_on_unmatched_files: true
           overwrite_files: true
           make_latest: true
+          target_commitish: ${{ github.sha }}
+
+      - name: Update rolling latest
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: v${{ steps.rel.outputs.version }} (aktuell)
+          body_path: release-notes.md
+          files: artifacts/*
+          fail_on_unmatched_files: true
+          overwrite_files: true
+          make_latest: false
           target_commitish: ${{ github.sha }}

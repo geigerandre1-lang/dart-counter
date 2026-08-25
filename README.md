@@ -26,7 +26,14 @@ npm run desktop
 
 ## Portable Apps (Windows und Raspberry Pi)
 
-**Download:** [GitHub Releases](https://github.com/geigerandre1-lang/dart-counter/releases) — Release **Portable Builds (aktuell)** (Tag `latest`). Jeder Push auf `master` ersetzt die Dateien dort.
+**Download:** [GitHub Releases](https://github.com/geigerandre1-lang/dart-counter/releases). Jeder Push auf `master` baut neu und veröffentlicht **zwei** Einträge:
+
+- **`v1.1.0`** (Versionsnummer aus `package.json`) — bleibt stehen, mit Release-Notes aus `CHANGELOG.md`
+- **`latest`** — dieselben Dateien, Titel `v1.1.0 (aktuell)`, für den gewohnten Download-Link
+
+Die Dateinamen enthalten die Version, z. B. `steeldart-counter-1.1.0-win-x64.exe`. In der App steht die Nummer auf dem Startbildschirm und im Admin.
+
+Neues Release: Version in `package.json` hochzählen, Abschnitt in `CHANGELOG.md` anlegen, dann auf `master` pushen.
 
 Auf der Release-Seite liegen **zwei** Assets:
 
@@ -48,7 +55,7 @@ npm install
 npm run dist:win
 ```
 
-Ergebnis unter `release/`: z. B. `steeldart-counter-1.0.0-win-x64.exe`. Die Datei irgendwohin kopieren und doppelklicken.
+Ergebnis unter `release/`: z. B. `steeldart-counter-1.1.0-win-x64.exe`. Die Datei irgendwohin kopieren und doppelklicken.
 
 ### Raspberry Pi (linux-arm64) — fertiges Paket starten
 

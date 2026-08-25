@@ -25,6 +25,7 @@ interface DesktopSettingsResult {
     boardName?: string;
     adminPasswordSet?: boolean;
     adminPassword?: string;
+    autodartsUrl?: string;
   };
 }
 
@@ -42,6 +43,7 @@ interface SteeldartDesktop {
     adminToken?: string | null;
     adminPasswordSet?: boolean;
     adminPassword?: string;
+    autodartsUrl?: string;
   }>;
   offlineStatus?: () => Promise<{ resume: boolean; savedAt: number | null }>;
   probeOnline?: (url?: string) => Promise<{ reachable: boolean; origin: string }>;
@@ -57,7 +59,11 @@ interface SteeldartDesktop {
     boardName?: string;
     resetBoard?: boolean;
     adminPassword?: string;
+    autodartsUrl?: string;
   }) => Promise<DesktopSettingsResult | { ok: false; error: string }>;
+  autodartsState?: (
+    url?: string,
+  ) => Promise<{ ok: true; state: unknown } | { ok: false; error: string }>;
   listPlayers?: () => Promise<{ players: { id: string; name: string; createdAt: number }[] }>;
   createPlayer?: (
     name: string,

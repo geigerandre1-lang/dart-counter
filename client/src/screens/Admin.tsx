@@ -1,5 +1,6 @@
 import { formatPlayerPassLabel, isTrainingTeam } from "@shared/index";
 import { useEffect, useState } from "react";
+import AppVersion from "../components/AppVersion";
 import MatchReportTable from "../components/MatchReportTable";
 import {
   assignPlayerTeamApi,
@@ -199,6 +200,7 @@ interface Props {
   desktopSettings: boolean;
   adminPasswordSet?: boolean;
   savedAdminPassword?: string;
+  autodartsUrl?: string;
   onSettingsSaved?: (state: {
     savedRemoteUrl: string;
     offlinePort: number;
@@ -207,6 +209,7 @@ interface Props {
     boardName?: string;
     adminPasswordSet?: boolean;
     adminPassword?: string;
+    autodartsUrl?: string;
   }) => void;
   onLogout: () => void;
 }
@@ -223,6 +226,7 @@ export default function Admin({
   desktopSettings,
   adminPasswordSet = false,
   savedAdminPassword = "",
+  autodartsUrl = "",
   onSettingsSaved,
   onLogout,
 }: Props) {
@@ -239,6 +243,7 @@ export default function Admin({
   const [passwordSaved, setPasswordSaved] = useState(adminPasswordSet);
   const [port, setPort] = useState(String(offlinePort || 3000));
   const [boardLabel, setBoardLabel] = useState(boardName);
+  const [autodarts, setAutodarts] = useState(autodartsUrl);
   const [busy, setBusy] = useState(false);
   const [teams, setTeams] = useState<TeamTree[]>([]);
   const [teamName, setTeamName] = useState("");
@@ -267,9 +272,10 @@ export default function Admin({
     setUrl(savedRemoteUrl);
     setPort(String(offlinePort || 3000));
     setBoardLabel(boardName);
+    setAutodarts(autodartsUrl);
     setPasswordSaved(adminPasswordSet);
     if (savedAdminPassword) setAdminPassword(savedAdminPassword);
-  }, [savedRemoteUrl, offlinePort, boardName, adminPasswordSet, savedAdminPassword]);
+  }, [savedRemoteUrl, offlinePort, boardName, adminPasswordSet, savedAdminPassword, autodartsUrl]);
 
   const saveDesktop = async () => {
     if (!desktop?.saveSettings) return;
@@ -279,6 +285,7 @@ export default function Admin({
       offlinePort: Number(port) || 3000,
       boardName: boardLabel.trim() || "Scheibe 1",
       adminPassword: adminPassword.trim() || undefined,
+      autodartsUrl: autodarts.trim(),
     });
     setBusy(false);
     if (!result.ok) {
@@ -295,6 +302,7 @@ export default function Admin({
       boardName: result.state.boardName,
       adminPasswordSet: result.state.adminPasswordSet,
       adminPassword: result.state.adminPassword,
+      autodartsUrl: result.state.autodartsUrl,
     });
   };
 
@@ -312,7 +320,10 @@ export default function Admin({
   return (
     <div className="safe-pad mx-auto min-h-[70dvh] max-w-4xl px-4 py-6">
       <div className="flex items-start justify-between gap-3">
-        <h1 className="font-display text-4xl">Admin</h1>
+        <div>
+          <h1 className="font-display text-4xl">Admin</h1>
+          <AppVersion className="mt-1" />
+        </div>
         <button type="button" className="text-sm text-slate-400 underline" onClick={onLogout}>
           Abmelden
         </button>
@@ -357,6 +368,16 @@ export default function Admin({
           <p className="mt-2 text-xs text-slate-500">
             Standard 3000. Gilt beim nächsten Offline-Start.
             {origin ? ` Aktueller Server: ${origin}` : ""}
+          </p>
+          <label className="mt-4 block text-sm text-slate-400">Autodarts Board Manager</label>
+          <input
+            value={autodarts}
+            onChange={(e) => setAutodarts(e.target.value)}
+            placeholder="http://127.0.0.1:3180"
+            className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4 outline-none ring-amber-glow/40 focus:ring"
+          />
+          <p className="mt-2 text-xs text-slate-500">
+            Nur genutzt, wenn im Match oder Setup Autodarts angewählt ist. Standard bleibt die Tastatur.
           </p>
           <label className="mt-4 block text-sm text-slate-400">Anlagen-Name</label>
           <input

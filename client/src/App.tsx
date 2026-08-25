@@ -9,6 +9,7 @@ import {
   type RoomSnapshot,
 } from "@shared/index";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import AppVersion from "./components/AppVersion";
 import TabBar, { type AppTab } from "./components/TabBar";
 import { loadAdminToken, saveAdminToken } from "./lib/adminSession";
 import { discoverServerInfo } from "./lib/statsApi";
@@ -68,6 +69,7 @@ export default function App() {
   const [adminToken, setAdminToken] = useState<string | null>(() => loadAdminToken());
   const [adminPasswordSet, setAdminPasswordSet] = useState(false);
   const [savedAdminPassword, setSavedAdminPassword] = useState("");
+  const [autodartsUrl, setAutodartsUrl] = useState("");
   const [creatingHostRoom, setCreatingHostRoom] = useState(false);
   const originRef = useRef<string | null>(null);
   const pendingHostCreate = useRef(false);
@@ -209,6 +211,7 @@ export default function App() {
         setOnlineConfigured(Boolean(state.onlineConfigured ?? state.savedRemoteUrl.trim()));
         setAdminPasswordSet(Boolean(state.adminPasswordSet));
         if (typeof state.adminPassword === "string") setSavedAdminPassword(state.adminPassword);
+        if (typeof state.autodartsUrl === "string") setAutodartsUrl(state.autodartsUrl);
         if (state.lastMode) setLastMode(state.lastMode);
         if (state.adminToken) applyAdminToken(state.adminToken);
         if (state.session) applySession(state.session);
@@ -280,6 +283,7 @@ export default function App() {
       if (state.boardName) setBoardName(state.boardName);
       setOnlineConfigured(Boolean(state.onlineConfigured ?? state.savedRemoteUrl.trim()));
       if (state.lastMode) setLastMode(state.lastMode);
+      if (typeof state.autodartsUrl === "string") setAutodartsUrl(state.autodartsUrl);
     }
     setGate(true);
     setTab("play");
@@ -393,6 +397,7 @@ export default function App() {
           desktopSettings={Boolean(desktop)}
           adminPasswordSet={adminPasswordSet}
           savedAdminPassword={savedAdminPassword}
+          autodartsUrl={autodartsUrl}
           onSettingsSaved={(state) => {
             setSavedRemoteUrl(state.savedRemoteUrl);
             setOfflinePort(state.offlinePort);
@@ -401,6 +406,7 @@ export default function App() {
             if (state.boardName) setBoardName(state.boardName);
             if (typeof state.adminPasswordSet === "boolean") setAdminPasswordSet(state.adminPasswordSet);
             if (typeof state.adminPassword === "string") setSavedAdminPassword(state.adminPassword);
+            if (typeof state.autodartsUrl === "string") setAutodartsUrl(state.autodartsUrl);
           }}
           onLogout={() => applyAdminToken(null)}
         />
@@ -461,6 +467,7 @@ export default function App() {
           <p className="mt-3 text-slate-400">
             {offline ? "Lokales Spiel — alle Geräte sehen denselben Stand" : "Einen Moment"}
           </p>
+          <AppVersion className="mt-4" />
         </div>
       )}
 

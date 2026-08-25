@@ -87,6 +87,49 @@ input {
   border-radius: 1.1rem;
 }
 
+.cricket-pad .pad-btn {
+  min-height: clamp(2.05rem, 4.4vh, 3.15rem);
+  font-size: clamp(0.78rem, 1.55vh, 1.1rem);
+  border-radius: 0.7rem;
+}
+
+.app-root[data-layout="kiosk"] .cricket-pad .pad-btn {
+  min-height: clamp(2.15rem, 4.6vh, 3.3rem);
+  font-size: clamp(0.85rem, 1.7vh, 1.2rem);
+}
+
+@media (orientation: portrait) and (min-height: 1600px) {
+  .cricket-pad .pad-btn {
+    min-height: clamp(2.2rem, 4.5vh, 3.2rem);
+  }
+}
+
+.cricket-num {
+  font-size: clamp(1.25rem, 3.8vh, 2.5rem);
+}
+
+.cricket-mark {
+  display: grid;
+  place-items: center;
+  line-height: 0;
+  box-shadow: inset 1px 0 0 rgba(255, 255, 255, 0.2);
+}
+
+.cricket-glyph {
+  display: block;
+  width: clamp(1.55rem, 5.2vh, 3.15rem);
+  height: clamp(1.55rem, 5.2vh, 3.15rem);
+  overflow: visible;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.cricket-score {
+  font-size: clamp(1.4rem, 4vh, 2.6rem);
+}
+
 .safe-pad {
   padding-left: max(0.75rem, env(safe-area-inset-left));
   padding-right: max(0.75rem, env(safe-area-inset-right));

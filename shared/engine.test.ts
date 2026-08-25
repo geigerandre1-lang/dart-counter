@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IMPOSSIBLE_HIGH_TOTALS, isPossibleVisitTotal } from "./darts.js";
 import { applyAction, createDefaultConfig, createMatch, currentLegRound, normalizeConfig } from "./engine/match.js";
-import type { DartThrow, MatchConfig, MatchState } from "./types.js";
+import type { ClientAction, DartThrow, MatchConfig, MatchState } from "./types.js";
 
 function cfg(partial: Partial<MatchConfig> = {}): MatchConfig {
   return { ...createDefaultConfig(), firstThrowerIndex: 0, ...partial };
@@ -108,7 +108,39 @@ describe("x01", () => {
   });
 });
 
+describe("input source", () => {
+  it("SET_INPUT_SOURCE switches to autodarts without confirming the visit", () => {
+    const state = createMatch(cfg());
+    expect(state.currentLeg.currentVisit).toHaveLength(0);
+    const result = applyAction(state, { type: "SET_INPUT_SOURCE", source: "autodarts" });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.config.inputSource).toBe("autodarts");
+    expect(result.state.status).toBe("playing");
+    expect(result.state.currentLeg.currentVisit).toHaveLength(0);
+    expect(result.state.currentLeg.currentPlayerIndex).toBe(0);
+  });
+
+  it("unknown actions do not confirm an empty visit", () => {
+    const state = createMatch(cfg());
+    const result = applyAction(state, { type: "NOPE" } as unknown as ClientAction);
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toMatch(/Unbekannte Aktion/);
+    expect(result.state.currentLeg.currentVisit).toHaveLength(0);
+  });
+});
+
 describe("cricket", () => {
+  it("defaults to Normal scoring and pad input", () => {
+    const normalized = normalizeConfig({
+      ...createDefaultConfig(),
+      gameType: "cricket",
+      cricket: { numbers: [20], includeBull: false },
+    });
+    expect(normalized.cricket.scoring).toBe("normal");
+    expect(normalized.inputSource).toBe("pad");
+  });
   it("opens a number with a triple and scores extra marks against an unclosed opponent", () => {
     let state = createMatch(
       cfg({
@@ -180,6 +212,102 @@ describe("cricket", () => {
     if (!result.ok) return;
     expect(result.state.status).toBe("matchOver");
     expect(result.state.lastWinnerIndex).toBe(0);
+  });
+
+  it("CutThroat adds extra marks to open opponents and lowest score wins", () => {
+    let state = createMatch(
+      cfg({
+        gameType: "cricket",
+        cricket: { numbers: [20, 19], includeBull: false, scoring: "cutThroat" },
+        legsToWinSet: 1,
+        setsToWin: 1,
+      }),
+    );
+    const close = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 20, multiplier: 3 },
+    });
+    expect(close.ok).toBe(true);
+    if (!close.ok) return;
+    state = close.state;
+    const extra = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 20, multiplier: 1 },
+    });
+    expect(extra.ok).toBe(true);
+    if (!extra.ok) return;
+    expect(extra.state.currentLeg.players[0]?.cricketScore).toBe(0);
+    expect(extra.state.currentLeg.players[1]?.cricketScore).toBe(20);
+    state = extra.state;
+    const miss = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 0, multiplier: 1 },
+    });
+    expect(miss.ok).toBe(true);
+    if (!miss.ok) return;
+    state = miss.state;
+    for (let i = 0; i < 3; i++) {
+      const r = applyAction(state, {
+        type: "THROW_DART",
+        playerId: "p2",
+        dart: { segment: 0, multiplier: 1 },
+      });
+      expect(r.ok).toBe(true);
+      if (!r.ok) return;
+      state = r.state;
+    }
+    const win = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 19, multiplier: 3 },
+    });
+    expect(win.ok).toBe(true);
+    if (!win.ok) return;
+    expect(win.state.currentLeg.players[0]?.cricketScore).toBe(0);
+    expect(win.state.currentLeg.players[1]?.cricketScore).toBe(20);
+    expect(win.state.status).toBe("matchOver");
+    expect(win.state.lastWinnerIndex).toBe(0);
+  });
+
+  it("NoScore ignores extra marks and wins on close-all", () => {
+    let state = createMatch(
+      cfg({
+        gameType: "cricket",
+        cricket: { numbers: [20, 19], includeBull: false, scoring: "noScore" },
+        legsToWinSet: 1,
+        setsToWin: 1,
+      }),
+    );
+    const close = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 20, multiplier: 3 },
+    });
+    expect(close.ok).toBe(true);
+    if (!close.ok) return;
+    state = close.state;
+    const extra = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 20, multiplier: 3 },
+    });
+    expect(extra.ok).toBe(true);
+    if (!extra.ok) return;
+    expect(extra.state.currentLeg.players[0]?.cricketScore).toBe(0);
+    expect(extra.state.currentLeg.players[1]?.cricketScore).toBe(0);
+    state = extra.state;
+    const win = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 19, multiplier: 3 },
+    });
+    expect(win.ok).toBe(true);
+    if (!win.ok) return;
+    expect(win.state.status).toBe("matchOver");
+    expect(win.state.lastWinnerIndex).toBe(0);
   });
 });
 
