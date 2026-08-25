@@ -18,7 +18,8 @@ const sha = process.env.GITHUB_SHA ? process.env.GITHUB_SHA.slice(0, 7) : "";
 let notes = `${match[0].trim()}
 
 **Windows (x64):** \`steeldart-counter-*-win-x64.exe\` — doppelklicken, kein Installer.
-**Raspberry Pi 4/5 (linux-arm64):** \`steeldart-counter-*-linux-arm64.zip\` (oder \`.tar.gz\`) — entpacken, \`chmod +x\`, \`./start.sh\`.`;
+**Raspberry Pi 64-Bit (linux-arm64):** \`steeldart-counter-*-linux-arm64.zip\` — entpacken, \`chmod +x\`, \`./start.sh\`.
+**Raspberry Pi 32-Bit (linux-armv7l):** \`steeldart-counter-*-linux-armv7l.zip\` — entpacken, \`chmod +x\`, \`./start.sh\`.`;
 if (sha) notes += `\nCommit: ${sha}`;
 
 process.stdout.write(`${notes}\n`);

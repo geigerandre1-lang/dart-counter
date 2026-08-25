@@ -1,5 +1,5 @@
 ---
-description: Rebuild portable Windows and Raspberry Pi (linux-arm64) apps after changes; never commit binaries.
+description: Rebuild portable Windows and Raspberry Pi apps after changes; never commit binaries.
 alwaysApply: true
 ---
 
@@ -8,6 +8,8 @@ alwaysApply: true
 After shipping app code changes, rebuild locally when you need to test the packages:
 
 - Windows: `npm run dist:win` → `release/*.exe`
-- Raspberry Pi (linux-arm64): `npm run dist:pi` (or `dist:pi:arm64` / `dist:pi:native` on ARM)
+- Raspberry Pi 64-Bit: `npm run dist:pi:arm64`
+- Raspberry Pi 32-Bit: `npm run dist:pi:armv7l`
+- Both Pi arches: `npm run dist:pi`
 
-**Do not commit binaries** (`release/` is gitignored). CI on `master` publishes a versioned GitHub Release `v${package.json version}` (notes from `CHANGELOG.md`) and updates the rolling tag `latest`. Bump `package.json` and add a CHANGELOG section for each release. Do not kill a `dist:win` or `dist:pi` already running in another terminal.
+**Do not commit binaries** (`release/` is gitignored). CI on `master` publishes a versioned GitHub Release `v${package.json version}` (notes from `CHANGELOG.md`) and updates the rolling tag `latest` (Windows exe, linux-arm64, linux-armv7l). Bump `package.json` and add a CHANGELOG section for each release. Do not kill a `dist:win` or `dist:pi` already running in another terminal.

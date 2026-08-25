@@ -87,9 +87,45 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
+  dist-pi-32:
+    name: Linux ARMv7 (Raspberry Pi 32-Bit)
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --include=optional
+
+      - name: Verify electron-builder
+        run: npx --yes electron-builder --version
+
+      - name: Build linux-armv7l portable
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npm run dist:pi:armv7l
+
+      - name: List release outputs
+        run: ls -la release
+
+      - name: Upload Linux ARMv7 artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: steeldart-counter-linux-armv7l
+          path: |
+            release/*linux-armv7l.zip
+            release/*linux-armv7l.tar.gz
+          if-no-files-found: error
+          retention-days: 90
+
   publish:
     name: GitHub Release
-    needs: [dist-win, dist-pi]
+    needs: [dist-win, dist-pi, dist-pi-32]
     if: always() && needs.dist-win.result == 'success'
     runs-on: ubuntu-latest
     steps:

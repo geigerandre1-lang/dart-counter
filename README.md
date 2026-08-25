@@ -35,12 +35,13 @@ Die Dateinamen enthalten die Version, z. B. `steeldart-counter-1.1.0-win-x64.exe
 
 Neues Release: Version in `package.json` hochzählen, Abschnitt in `CHANGELOG.md` anlegen, dann auf `master` pushen.
 
-Auf der Release-Seite liegen **zwei** Assets:
+Auf der Release-Seite liegen **drei** Arten von Dateien:
 
 | Plattform | Datei | Start |
 | --- | --- | --- |
 | **Windows** (x64) | `steeldart-counter-*-win-x64.exe` | Doppelklick — **kein Setup, keine Installation** |
-| **Raspberry Pi 4/5** (64-Bit, linux-arm64) | `steeldart-counter-*-linux-arm64.zip` (alternativ `.tar.gz`) | Entpacken, `chmod +x`, `./start.sh` oder `./steeldart-counter` |
+| **Raspberry Pi 64-Bit** (`arm64`) | `steeldart-counter-*-linux-arm64.zip` | Entpacken, `chmod +x`, `./start.sh` |
+| **Raspberry Pi 32-Bit** (`armv7l`) | `steeldart-counter-*-linux-armv7l.zip` | Entpacken, `chmod +x`, `./start.sh` |
 
 Zusätzlich als Actions-Artifacts (Repo → **Actions** → **Portable Builds**).
 
@@ -57,22 +58,27 @@ npm run dist:win
 
 Ergebnis unter `release/`: z. B. `steeldart-counter-1.1.0-win-x64.exe`. Die Datei irgendwohin kopieren und doppelklicken.
 
-### Raspberry Pi (linux-arm64) — fertiges Paket starten
+### Raspberry Pi — fertiges Paket starten
 
-**Pi 4/5 mit 64-Bit-OS (`arm64`) ist das Ziel.** Kein Chromium, kein `apt install chromium`.
+Kein Chromium, kein `apt install chromium`. Welche Zip:
 
 ```bash
-unzip steeldart-counter-*-linux-arm64.zip -d ~/steeldart-counter
-cd ~/steeldart-counter
-# Falls die Dateien in einem Unterordner liegen (linux-arm64-unpacked o. ä.), dort hinein:
-# cd linux-arm64-unpacked
-chmod +x steeldart-counter start.sh
-./start.sh
-# oder:
-./steeldart-counter
+uname -m
 ```
 
-`.tar.gz` analog: `tar -xzf steeldart-counter-*-linux-arm64.tar.gz`.
+- `aarch64` / `arm64` → `steeldart-counter-*-linux-arm64.zip`
+- `armv7l` / `armv6l` → `steeldart-counter-*-linux-armv7l.zip` (32-Bit)
+
+```bash
+unzip steeldart-counter-*-linux-armv7l.zip -d ~/steeldart-counter
+cd ~/steeldart-counter
+# Falls die Dateien in einem Unterordner liegen (linux-armv7l-unpacked o. ä.), dort hinein:
+# cd linux-armv7l-unpacked
+chmod +x steeldart-counter start.sh
+./start.sh
+```
+
+64-Bit analog mit `linux-arm64` / `linux-arm64-unpacked`. `.tar.gz` analog: `tar -xzf steeldart-counter-*-linux-armv7l.tar.gz`.
 
 Die Datei `steeldart-counter` *ist* die App.
 

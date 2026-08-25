@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.1.2] - 2026-08-25
+
+### Neu
+
+- Portable Raspberry-Pi-Paket für **32-Bit** (`linux-armv7l`, z. B. Raspberry Pi OS 32-Bit). Datei: `steeldart-counter-*-linux-armv7l.zip`
+
 ## [1.1.1] - 2026-08-25
 
 ### Behoben

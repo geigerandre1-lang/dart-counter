@@ -1,6 +1,6 @@
 {
   "name": "steeldart-counter",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "private": true,
   "main": "server.cjs",
   "description": "Steeldart Dart-Counter – offline (Raspberry Pi) und online mit Räumen",
@@ -24,8 +24,9 @@
     "pack:win": "npm run dist:win",
     "pack:mac": "npm run build && npx --yes electron-builder --mac --publish never",
     "dist:win": "npm run build && npx --yes electron-builder --win portable --x64 --publish never",
-    "dist:pi": "npm run build && npx --yes electron-builder --linux dir tar.gz --arm64 --armv7l --config.npmRebuild=false --publish never",
+    "dist:pi": "npm run build && npx --yes electron-builder --linux dir tar.gz zip --arm64 --armv7l --config.npmRebuild=false --publish never",
     "dist:pi:arm64": "npm run build && npx --yes electron-builder --linux dir tar.gz zip --arm64 --config.npmRebuild=false --publish never",
+    "dist:pi:armv7l": "npm run build && npx --yes electron-builder --linux dir tar.gz zip --armv7l --config.npmRebuild=false --publish never",
     "dist:pi:native": "npm run build && npx --yes electron-builder --linux dir tar.gz --arm64 --armv7l --publish never",
     "dist": "npm run dist:win && npm run dist:pi",
     "test": "vitest run",
@@ -76,7 +77,8 @@
         {
           "target": "zip",
           "arch": [
-            "arm64"
+            "arm64",
+            "armv7l"
           ]
         }
       ],
