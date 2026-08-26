@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.1.8] - 2026-08-26
+
+### Geändert
+
+- Desktop-Release zum Testen der In-App-Aktualisierung (von 1.1.7 auf 1.1.8).
+
 ## [1.1.7] - 2026-08-26
 
 ### Behoben
