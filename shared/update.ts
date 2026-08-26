@@ -172,6 +172,69 @@ export function collectUpdateReleases(
   return unique;
 }
 
+/** Staging name next to the launched Windows portable exe (replaced in place on apply). */
+export const WIN_UPDATE_STAGING_NAME = "steeldart-counter.update.exe";
+
+export function resolvePortableWinExe(
+  env: Record<string, string | undefined>,
+  exists: (file: string) => boolean,
+  joinPath: (dir: string, name: string) => string,
+): string | null {
+  const file = String(env.PORTABLE_EXECUTABLE_FILE ?? "").trim();
+  if (file && exists(file)) return file;
+  const dir = String(env.PORTABLE_EXECUTABLE_DIR ?? "").trim();
+  const base = String(env.PORTABLE_EXECUTABLE_APP_FILENAME ?? "").trim();
+  if (dir && base) {
+    const candidate = joinPath(dir, `${base}.exe`);
+    if (exists(candidate)) return candidate;
+  }
+  return null;
+}
+
+function batEscape(value: string): string {
+  return value.replaceAll("%", "%%");
+}
+
+/** cmd helper: wait for Electron PID, overwrite the launched portable exe, start that same path. */
+export function windowsApplyBatch(opts: { pid: number; newExe: string; targetExe: string }): string {
+  const newExe = batEscape(opts.newExe);
+  const targetExe = batEscape(opts.targetExe);
+  const same =
+    opts.newExe.replaceAll("\\", "/").toLowerCase() === opts.targetExe.replaceAll("\\", "/").toLowerCase();
+  const launchOnly = `start "" "%NEWEXE%"
+goto done`;
+  const replaceThenLaunch = `:replace
+copy /Y "%NEWEXE%" "%TARGET%" >nul 2>&1
+if errorlevel 1 (
+  set /a TRIES+=1
+  if !TRIES! GEQ 30 (
+    start "" "%NEWEXE%"
+    goto done
+  )
+  timeout /t 1 /nobreak >nul
+  goto replace
+)
+start "" "%TARGET%"
+del "%NEWEXE%" >nul 2>&1`;
+  return `@echo off
+setlocal EnableExtensions EnableDelayedExpansion
+set "WAITPID=${opts.pid}"
+set "NEWEXE=${newExe}"
+set "TARGET=${targetExe}"
+set "TRIES=0"
+:waitpid
+tasklist /FI "PID eq %WAITPID%" | findstr /I /C:"INFO:" >nul
+if errorlevel 1 (
+  timeout /t 1 /nobreak >nul
+  goto waitpid
+)
+timeout /t 2 /nobreak >nul
+${same ? launchOnly : replaceThenLaunch}
+:done
+del "%~f0" >nul 2>&1
+`;
+}
+
 export function githubErrorMessage(status: number, hasToken: boolean): string {
   if (status === 404 || status === 401) {
     if (!hasToken) {

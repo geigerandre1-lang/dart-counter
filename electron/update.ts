@@ -12,15 +12,18 @@ import {
   GITHUB_RELEASES_API,
   GITHUB_REPO,
   githubErrorMessage,
+  resolvePortableWinExe,
   type GithubRelease,
   type UpdateReleaseInfo,
   type UpdateStatus,
+  WIN_UPDATE_STAGING_NAME,
+  windowsApplyBatch,
 } from "../shared/update.js";
 import { APP_VERSION } from "../shared/version.js";
 import { configuredGithubToken } from "./prefs.js";
 
 type PendingUpdate =
-  | { kind: "win-exe"; version: string; file: string }
+  | { kind: "win-exe"; version: string; file: string; target: string | null }
   | { kind: "linux-dir"; version: string; stagingDir: string };
 
 let sender: Electron.WebContents | null = null;
@@ -170,14 +173,36 @@ export async function listUpdates(): Promise<UpdateStatus> {
 }
 
 function portableWinDir(): string | null {
+  const exe = portableWinExe();
+  if (exe) return path.dirname(exe);
   const envDir = process.env.PORTABLE_EXECUTABLE_DIR;
   if (envDir && fs.existsSync(envDir)) return envDir;
-  const envFile = process.env.PORTABLE_EXECUTABLE_FILE;
-  if (envFile) {
-    const dir = path.dirname(envFile);
-    if (fs.existsSync(dir)) return dir;
-  }
   return null;
+}
+
+function portableWinExe(): string | null {
+  const resolved = resolvePortableWinExe(process.env, (file) => fs.existsSync(file), path.join);
+  if (resolved) return resolved;
+  const dir = process.env.PORTABLE_EXECUTABLE_DIR?.trim();
+  if (!dir || !fs.existsSync(dir)) return null;
+  try {
+    const names = fs.readdirSync(dir);
+    const skip = WIN_UPDATE_STAGING_NAME.toLowerCase();
+    const match = names.find(
+      (name) => name.toLowerCase() !== skip && /^steeldart-counter.*\.exe$/i.test(name),
+    );
+    return match ? path.join(dir, match) : null;
+  } catch {
+    return null;
+  }
+}
+
+function unblockWindowsFile(file: string): void {
+  try {
+    fs.unlinkSync(`${file}:Zone.Identifier`);
+  } catch {
+    /* no MOTW stream */
+  }
 }
 
 function linuxInstallDir(): string {
@@ -336,10 +361,12 @@ export async function downloadUpdate(version?: string): Promise<UpdateStatus> {
   try {
     const { url, headers } = assetFetch(release);
     if (platform === "win-x64") {
+      const current = portableWinExe();
       const dir = portableWinDir() || os.tmpdir();
-      const dest = path.join(dir, release.assetName);
+      const dest = path.join(dir, WIN_UPDATE_STAGING_NAME);
       await downloadToFile(url, dest, headers, downloadAbort.signal);
-      pending = { kind: "win-exe", version: release.version, file: dest };
+      unblockWindowsFile(dest);
+      pending = { kind: "win-exe", version: release.version, file: dest, target: current };
     } else {
       const work = fs.mkdtempSync(path.join(os.tmpdir(), "steeldart-update-"));
       tmpDirs.push(work);
@@ -374,29 +401,34 @@ export async function downloadUpdate(version?: string): Promise<UpdateStatus> {
   }
 }
 
-function spawnDetached(command: string, args: string[]): void {
-  const child = spawn(command, args, {
-    detached: true,
-    stdio: "ignore",
-    windowsHide: true,
-    env: process.env,
+function spawnDetached(command: string, args: string[]): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(command, args, {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: true,
+      env: process.env,
+    });
+    const timer = setTimeout(() => {
+      child.unref();
+      resolve();
+    }, 1500);
+    child.once("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.once("spawn", () => {
+      clearTimeout(timer);
+      child.unref();
+      resolve();
+    });
   });
-  child.unref();
 }
 
-function writeWindowsRelaunch(exePath: string): string {
-  const ps1 = path.join(os.tmpdir(), `steeldart-relaunch-${process.pid}.ps1`);
-  const script = `$pidToWait = ${process.pid}
-$exe = ${JSON.stringify(exePath)}
-while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {
-  Start-Sleep -Milliseconds 400
-}
-Start-Sleep -Seconds 2
-Start-Process -FilePath $exe
-Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-`;
-  fs.writeFileSync(ps1, script, "utf8");
-  return ps1;
+function writeWindowsApply(newExe: string, targetExe: string): string {
+  const helper = path.join(os.tmpdir(), `steeldart-apply-${process.pid}.cmd`);
+  fs.writeFileSync(helper, windowsApplyBatch({ pid: process.pid, newExe, targetExe }), "utf8");
+  return helper;
 }
 
 function shQuote(value: string): string {
@@ -456,20 +488,15 @@ export async function applyUpdate(): Promise<UpdateStatus> {
       error: "Update nur in der gepackten Desktop-App (portable Exe / Pi-Zip).",
     });
   }
-  if (pending.kind === "win-exe" && !portableWinDir()) {
-    return emit({
-      phase: "ready",
-      error: "Windows-Update nur in der portable Exe (nicht aus dem Quellcode-Ordner).",
-    });
-  }
   emit({ phase: "applying", error: null });
   try {
     if (pending.kind === "win-exe") {
-      const ps1 = writeWindowsRelaunch(pending.file);
-      spawnDetached("powershell.exe", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", ps1]);
+      const target = pending.target || portableWinExe() || pending.file;
+      const helper = writeWindowsApply(pending.file, target);
+      await spawnDetached("cmd.exe", ["/d", "/c", helper]);
     } else {
       const helper = writeLinuxApply(linuxInstallDir(), pending.stagingDir);
-      spawnDetached("sh", [helper]);
+      await spawnDetached("sh", [helper]);
     }
     setTimeout(() => {
       try {
@@ -479,7 +506,7 @@ export async function applyUpdate(): Promise<UpdateStatus> {
       }
       if (quitForUpdate) quitForUpdate();
       else app.exit(0);
-    }, 200);
+    }, 800);
     return currentUpdateStatus();
   } catch (err) {
     return emit({

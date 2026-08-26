@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.1.7] - 2026-08-26
+
+### Behoben
+
+- Windows: In-App-Update hat eine zweite Exe neben die alte gelegt und den Neustart oft nicht ausgeführt. Die gestartete Datei wird jetzt überschrieben und danach neu gestartet.
+
 ## [1.1.6] - 2026-08-26
 
 ### Geändert

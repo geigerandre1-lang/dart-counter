@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import path from "node:path";
 import {
   collectUpdateReleases,
   compareVersions,
@@ -8,7 +9,10 @@ import {
   parseReleaseVersion,
   pickReleaseAsset,
   platformAssetSuffix,
+  resolvePortableWinExe,
   toUpdateRelease,
+  windowsApplyBatch,
+  WIN_UPDATE_STAGING_NAME,
   type GithubRelease,
 } from "./update.js";
 
@@ -67,5 +71,26 @@ describe("update helpers", () => {
   it("explains private-repo 404 without a token", () => {
     expect(githubErrorMessage(404, false)).toMatch(/privat/i);
     expect(githubErrorMessage(404, true)).toMatch(/Token/i);
+  });
+
+  it("resolves the launched Windows portable exe from electron-builder env", () => {
+    const current = "D:\\Games\\steeldart-counter-1.1.5-win-x64.exe";
+    expect(
+      resolvePortableWinExe({ PORTABLE_EXECUTABLE_FILE: current }, (file) => file === current, path.join),
+    ).toBe(current);
+    expect(resolvePortableWinExe({}, () => true, path.join)).toBeNull();
+    expect(WIN_UPDATE_STAGING_NAME).toBe("steeldart-counter.update.exe");
+  });
+
+  it("writes a Windows apply script that replaces the launched exe then starts it", () => {
+    const script = windowsApplyBatch({
+      pid: 4242,
+      newExe: "D:\\Games\\steeldart-counter.update.exe",
+      targetExe: "D:\\Games\\steeldart-counter-1.1.5-win-x64.exe",
+    });
+    expect(script).toContain("WAITPID=4242");
+    expect(script).toMatch(/copy \/Y "%NEWEXE%" "%TARGET%"/);
+    expect(script).toContain('start "" "%TARGET%"');
+    expect(script).toContain("TRIES=0");
   });
 });

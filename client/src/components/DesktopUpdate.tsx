@@ -83,11 +83,13 @@ function percent(status: UpdateStatus | null): string | null {
 function UpdateRestartDialog({
   version,
   busy,
+  error,
   onConfirm,
   onLater,
 }: {
   version: string;
   busy: boolean;
+  error?: string | null;
   onConfirm: () => void;
   onLater: () => void;
 }) {
@@ -98,6 +100,7 @@ function UpdateRestartDialog({
         <p className="mt-3 text-sm text-slate-400">
           Version {version} ist bereit. Die App startet neu. Einstellungen, Spielstand und Statistik bleiben erhalten.
         </p>
+        {error ? <p className="mt-3 text-sm text-crimson">{error}</p> : null}
         <button
           type="button"
           className="mt-6 min-h-touch w-full rounded-2xl bg-amber-glow font-bold text-ink-950 disabled:opacity-60"
@@ -143,6 +146,7 @@ export function DesktopUpdateBanner() {
         <UpdateRestartDialog
           version={status.downloadedVersion}
           busy={busy}
+          error={status.error}
           onConfirm={() => void apply()}
           onLater={() => setConfirmRestart(false)}
         />
@@ -165,9 +169,7 @@ export function DesktopUpdateCompact() {
         <p className="mt-1 text-slate-400">Aktuell</p>
       ) : null}
       {status?.needToken && <p className="mt-1 text-crimson">{status.error}</p>}
-      {status?.error && !status.needToken && status.phase === "error" && (
-        <p className="mt-1 text-crimson">{status.error}</p>
-      )}
+      {status?.error && !status.needToken && <p className="mt-1 text-crimson">{status.error}</p>}
       {percent(status) && <p className="mt-1 text-amber-glow">{percent(status)}</p>}
       <div className="mt-3 flex gap-2">
         <button
@@ -297,8 +299,8 @@ export function DesktopUpdatePanel({ githubTokenSet = false }: { githubTokenSet?
         </button>
       </div>
       <p className="mt-3 text-xs text-slate-500">
-        Windows lädt die neue Exe neben die aktuelle Datei. Am Pi wird der Programmordner ersetzt. userData
-        (~/.config bzw. AppData) bleibt unberührt.
+        Windows ersetzt die Datei, mit der du die App gestartet hast, und startet sie neu. Am Pi wird der
+        Programmordner getauscht. userData (~/.config bzw. AppData) bleibt unberührt.
       </p>
     </div>
   );
