@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import AppVersion from "../components/AppVersion";
+import { DesktopUpdateCompact } from "../components/DesktopUpdate";
 import { saveAdminToken } from "../lib/adminSession";
 
 interface Props {
@@ -157,6 +158,7 @@ export default function DesktopGate({
         <h1 className="mt-2 font-display text-6xl text-white sm:text-7xl">Dart-Counter</h1>
         <p className="mt-3 text-slate-400">Spielstand lebt auf dem Server — diese App ist der Client.</p>
         <AppVersion className="mt-2" />
+        <DesktopUpdateCompact />
       </header>
 
       <div className="grid gap-4">

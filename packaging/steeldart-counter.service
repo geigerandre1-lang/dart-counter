@@ -6,7 +6,7 @@ After=graphical-session.target
 Type=simple
 WorkingDirectory=%h/dart-counter
 Environment=STEELDART_MODE=offline
-Environment=STEELDART_KIOSK=1
+# Optional Kiosk: Environment=STEELDART_KIOSK=1
 Environment=DISPLAY=:0
 ExecStart=%h/dart-counter/packaging/start-desktop.sh
 Restart=on-failure

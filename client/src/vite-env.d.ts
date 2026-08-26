@@ -26,6 +26,8 @@ interface DesktopSettingsResult {
     adminPasswordSet?: boolean;
     adminPassword?: string;
     autodartsUrl?: string;
+    githubTokenSet?: boolean;
+    appVersion?: string;
   };
 }
 
@@ -44,6 +46,8 @@ interface SteeldartDesktop {
     adminPasswordSet?: boolean;
     adminPassword?: string;
     autodartsUrl?: string;
+    githubTokenSet?: boolean;
+    appVersion?: string;
   }>;
   offlineStatus?: () => Promise<{ resume: boolean; savedAt: number | null }>;
   probeOnline?: (url?: string) => Promise<{ reachable: boolean; origin: string }>;
@@ -60,6 +64,7 @@ interface SteeldartDesktop {
     resetBoard?: boolean;
     adminPassword?: string;
     autodartsUrl?: string;
+    githubToken?: string;
   }) => Promise<DesktopSettingsResult | { ok: false; error: string }>;
   autodartsState?: (
     url?: string,
@@ -103,6 +108,12 @@ interface SteeldartDesktop {
   exportStats?: (format?: string) => Promise<
     { format: "csv"; csv: string } | { format: "json"; data: unknown }
   >;
+  checkUpdates?: () => Promise<import("../../shared/update").UpdateStatus>;
+  listUpdates?: () => Promise<import("../../shared/update").UpdateStatus>;
+  downloadUpdate?: (version?: string) => Promise<import("../../shared/update").UpdateStatus>;
+  applyUpdate?: () => Promise<import("../../shared/update").UpdateStatus>;
+  getUpdateStatus?: () => Promise<import("../../shared/update").UpdateStatus>;
+  onUpdateStatus?: (callback: (status: import("../../shared/update").UpdateStatus) => void) => () => void;
 }
 
 interface Window {

@@ -7,6 +7,7 @@ import type {
   CricketOptions,
   CricketScoring,
   DartThrow,
+  GameType,
   InputSource,
   LegState,
   MatchConfig,
@@ -17,6 +18,26 @@ import type {
 } from "../types.js";
 import { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS } from "../types.js";
 import { normalizeAutodartsUrl } from "../autodarts.js";
+import {
+  creditIndices,
+  defaultTeamFirstThrower,
+  isCheckoutFrozen,
+  isTeamFormat,
+  nextTeamFirstThrower,
+  nextThrowerIndex,
+  normalizeTeamPlay,
+  opposingSideLeaders,
+  opposingTeamOpenNumber,
+  opponentIndices,
+  partnerIndex,
+  playingTeamCount,
+  teamClosedNumber,
+  teamCricketScore,
+  teamSlotCount,
+  teammateIndices,
+  uniqueSideCount,
+  winnerLabel,
+} from "./teamPlay.js";
 
 const MAX_UNDO = 80;
 
@@ -73,53 +94,64 @@ export const DEFAULT_PLAYERS: Player[] = [
   { id: "p2", name: "Spieler 2" },
 ];
 
+export function defaultMatchLength(gameType: GameType): Pick<MatchConfig, "legsToWinSet" | "setsToWin"> {
+  if (gameType === "x01") return { legsToWinSet: 3, setsToWin: 1 };
+  return { legsToWinSet: 1, setsToWin: 1 };
+}
+
 export function createDefaultConfig(): MatchConfig {
   return {
     gameType: "x01",
     players: DEFAULT_PLAYERS.map((p) => ({ ...p })),
     firstThrowerIndex: 1,
-    legsToWinSet: 3,
-    setsToWin: 1,
+    ...defaultMatchLength("x01"),
     inputMode: "single",
     inputSource: "pad",
     autodartsUrl: DEFAULT_AUTODARTS_URL,
     x01: { startScore: 501, inMode: "straight", outMode: "double" },
     cricket: { numbers: [...STANDARD_CRICKET_NUMBERS], includeBull: true, scoring: "normal" },
-    elimination: { target: 501, inMode: "straight", outMode: "double", extreme: false },
+    elimination: { target: 301, inMode: "straight", outMode: "double", extreme: false },
     clock: { requireMode: "any" },
     shanghai: { endNumber: 7, shanghaiWins: true },
     teams: [],
+    teamPlay: "solo",
     bullUpLastLeg: true,
   };
 }
 
+function emptySlot(): Player {
+  return { id: "", name: "", teamId: null, teamName: null };
+}
+
 export function normalizeConfig(raw: MatchConfig): MatchConfig {
+  const gameType = raw.gameType;
+  const teamPlay = normalizeTeamPlay({ ...raw, gameType });
+  const allowEmptySlots = teamPlay !== "solo";
   const players = (raw.players ?? [])
     .slice(0, 8)
     .map((p, i) => {
+      const id = (p?.id ?? "").trim();
+      const name = (p?.name ?? "").trim();
+      const teamId = p?.teamId ?? null;
+      const teamName = p?.teamName ?? null;
+      if (allowEmptySlots && !id && !name) return emptySlot();
       const fallback = `Spieler ${i + 1}`;
-      const rawName = (p.name || fallback).trim() || fallback;
+      const rawName = name || fallback;
       return {
-        id: p.id || `p${i + 1}`,
+        id: id || (allowEmptySlots ? "" : `p${i + 1}`),
         name: inGamePlayerName(rawName) || fallback,
-        teamId: p.teamId ?? null,
-        teamName: p.teamName ?? null,
+        teamId,
+        teamName,
       };
     });
   while (players.length < 1) {
     players.push({ id: "p1", name: "Spieler 1", teamId: null, teamName: null });
   }
-  const fallbackFirst = players.length >= 2 ? 1 : 0;
-  const hasFirst = Number.isInteger(raw.firstThrowerIndex);
-  const first = Math.min(
-    Math.max(0, hasFirst ? raw.firstThrowerIndex : fallbackFirst),
-    Math.max(0, players.length - 1),
-  );
   const startScore = Math.min(10001, Math.max(2, Math.round(raw.x01?.startScore ?? 501)));
   const elimRaw = raw.elimination as (MatchConfig["elimination"] & { lives?: number; target?: number }) | undefined;
   const elimTarget = Math.min(
     10001,
-    Math.max(2, Math.round(elimRaw?.target ?? startScore)),
+    Math.max(2, Math.round(elimRaw?.target ?? 301)),
   );
   const endNumber = Math.min(20, Math.max(1, Math.round(raw.shanghai?.endNumber ?? 7)));
   const legsToWinSet = Math.min(21, Math.max(1, Math.round(raw.legsToWinSet ?? 1)));
@@ -133,7 +165,18 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
     raw.cricket?.scoring === "cutThroat" || raw.cricket?.scoring === "noScore"
       ? raw.cricket.scoring
       : "normal";
-  const gameType = raw.gameType;
+  if (teamPlay !== "solo") {
+    const need = teamSlotCount(playingTeamCount({ ...raw, gameType, teamPlay, players }));
+    while (players.length < need) players.push(emptySlot());
+    players.splice(need);
+  }
+  const fallbackFirst =
+    teamPlay !== "solo" ? defaultTeamFirstThrower(playingTeamCount({ ...raw, gameType, teamPlay, players })) : players.length >= 2 ? 1 : 0;
+  const hasFirst = Number.isInteger(raw.firstThrowerIndex);
+  const first = Math.min(
+    Math.max(0, hasFirst ? raw.firstThrowerIndex : fallbackFirst),
+    Math.max(0, players.length - 1),
+  );
   let inputMode = raw.inputMode ?? "single";
   if (gameType === "cricket" || gameType === "clock" || gameType === "shanghai" || gameType === "elimination") {
     inputMode = "single";
@@ -170,8 +213,9 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
     shanghai: { endNumber, shanghaiWins: raw.shanghai?.shanghaiWins !== false },
     teams: ((raw.teams ?? (raw as { clubs?: MatchConfig["teams"] }).clubs) ?? [])
       .filter((c) => c?.id && c?.name)
-      .slice(0, 2)
+      .slice(0, 16)
       .map((c) => ({ id: c.id, name: c.name.trim() })),
+    teamPlay,
     bullUpLastLeg: raw.bullUpLastLeg !== false,
   };
 }
@@ -206,13 +250,9 @@ function activeIndices(leg: LegState): number[] {
   return leg.players.map((p, i) => (p.eliminated ? -1 : i)).filter((i) => i >= 0);
 }
 
-function nextPlayerIndex(leg: LegState, from: number): number {
-  const n = leg.players.length;
-  for (let step = 1; step <= n; step++) {
-    const i = (from + step) % n;
-    if (!leg.players[i]!.eliminated) return i;
-  }
-  return from;
+function nextPlayerIndex(state: MatchState, from: number): number {
+  const eliminated = state.currentLeg.players.map((p) => p.eliminated);
+  return nextThrowerIndex(state.config, from, eliminated, state.currentLeg.firstThrowerIndex);
 }
 
 function beginVisit(leg: LegState): void {
@@ -225,9 +265,21 @@ function restoreVisitStart(leg: LegState): void {
   leg.players = clone(leg.visitStartSnapshot);
 }
 
-function nextTurn(leg: LegState): void {
-  leg.currentPlayerIndex = nextPlayerIndex(leg, leg.currentPlayerIndex);
+function nextTurn(state: MatchState): void {
+  const leg = state.currentLeg;
+  leg.currentPlayerIndex = nextPlayerIndex(state, leg.currentPlayerIndex);
   beginVisit(leg);
+}
+
+function syncLeagueSide(state: MatchState, playerIndex: number): void {
+  if (state.config.teamPlay !== "league" || !isTeamFormat(state.config)) return;
+  const src = state.currentLeg.players[playerIndex];
+  const dst = state.currentLeg.players[partnerIndex(playerIndex)];
+  if (!src || !dst) return;
+  dst.remaining = src.remaining;
+  dst.opened = src.opened;
+  dst.marks = { ...src.marks };
+  dst.cricketScore = src.cricketScore;
 }
 
 function newMatchId(): string {
@@ -256,7 +308,7 @@ function recordVisit(state: MatchState, visit: Visit): void {
 
 function finishVisitAndRotate(state: MatchState, visit: Visit): void {
   recordVisit(state, visit);
-  nextTurn(state.currentLeg);
+  nextTurn(state);
 }
 
 export function hydrateMatch(raw: MatchState): MatchState {
@@ -359,6 +411,7 @@ function applyX01Dart(state: MatchState, dart: DartThrow): ActionResult {
 
   const remainingAfter = player.remaining - scored;
   player.remaining = remainingAfter;
+  syncLeagueSide(next, idx);
   leg.currentVisit.push(dart);
   next.lastEvent = null;
 
@@ -394,6 +447,9 @@ function applyX01Dart(state: MatchState, dart: DartThrow): ActionResult {
   if (remainingAfter === 0) {
     if (!isValidFinishDart(dart, outMode)) {
       return bust(outMode === "double" ? "Bust – kein Doppel-Out" : "Bust – kein gültiger Finish");
+    }
+    if (next.config.teamPlay === "team" && isCheckoutFrozen(leg, idx)) {
+      return bust("Ausmachen gesperrt – Partner hat mehr Rest als jedes gegnerische Team");
     }
     const visit: Visit = {
       playerId: next.config.players[idx]!.id,
@@ -463,7 +519,11 @@ function applyX01Total(state: MatchState, total: number): ActionResult {
     if (!canCheckout(player.remaining, outMode, 3)) {
       return bust(outMode === "double" ? "Bust – kein Doppel-Out" : "Bust – kein gültiger Finish");
     }
+    if (next.config.teamPlay === "team" && isCheckoutFrozen(leg, idx)) {
+      return bust("Ausmachen gesperrt – Partner hat mehr Rest als jedes gegnerische Team");
+    }
     player.remaining = 0;
+    syncLeagueSide(next, idx);
     const visit: Visit = {
       playerId: next.config.players[idx]!.id,
       darts,
@@ -477,6 +537,7 @@ function applyX01Total(state: MatchState, total: number): ActionResult {
   if (remainingAfter === 1 && outMode !== "straight") return bust("Bust – Rest 1");
 
   player.remaining = remainingAfter;
+  syncLeagueSide(next, idx);
   const visit: Visit = { playerId: next.config.players[idx]!.id, darts, total, kind: "total" };
   finishVisitAndRotate(next, visit);
   return { ok: true, state: next };
@@ -504,20 +565,9 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
       const current = player.marks[key] ?? 0;
       if (current < 3) {
         player.marks[key] = current + 1;
+        syncLeagueSide(next, idx);
       } else if (scoring !== "noScore") {
-        if (scoring === "cutThroat") {
-          for (let i = 0; i < leg.players.length; i++) {
-            if (i === idx) continue;
-            if ((leg.players[i]!.marks[key] ?? 0) < 3) {
-              leg.players[i]!.cricketScore += segment;
-            }
-          }
-        } else {
-          const anyoneOpen = leg.players.some((p, i) => i !== idx && (p.marks[key] ?? 0) < 3);
-          if (anyoneOpen) {
-            player.cricketScore += segment;
-          }
-        }
+        applyCricketExtra(next, idx, key, segment, scoring);
       }
       marksToAdd -= 1;
     }
@@ -525,7 +575,7 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
 
   leg.currentVisit.push(dart);
 
-  if (cricketHasWon(player, leg.players, targets, scoring)) {
+  if (cricketSideHasWon(next, idx, targets, scoring)) {
     const total = leg.currentVisit.reduce((s, d) => s + pointsOf(d), 0);
     const visit: Visit = {
       playerId: next.config.players[idx]!.id,
@@ -551,6 +601,46 @@ function applyCricketDart(state: MatchState, dart: DartThrow): ActionResult {
   return { ok: true, state: next };
 }
 
+function applyCricketExtra(
+  state: MatchState,
+  idx: number,
+  key: string,
+  segment: number,
+  scoring: CricketScoring,
+): void {
+  const leg = state.currentLeg;
+  const player = leg.players[idx]!;
+  const teamish = isTeamFormat(state.config);
+  if (state.config.teamPlay === "team" && !teamClosedNumber(leg, idx, key)) return;
+
+  if (scoring === "cutThroat") {
+    if (state.config.teamPlay === "league") {
+      for (const opp of opposingSideLeaders(idx, leg.players.length)) {
+        if ((leg.players[opp]?.marks[key] ?? 0) < 3) {
+          leg.players[opp]!.cricketScore += segment;
+          syncLeagueSide(state, opp);
+        }
+      }
+      return;
+    }
+    const others = teamish ? opponentIndices(idx, leg.players.length) : leg.players.map((_, i) => i).filter((i) => i !== idx);
+    for (const i of others) {
+      if ((leg.players[i]!.marks[key] ?? 0) < 3) {
+        leg.players[i]!.cricketScore += segment;
+      }
+    }
+    return;
+  }
+
+  const anyoneOpen = teamish
+    ? opposingTeamOpenNumber(leg, idx, key)
+    : leg.players.some((p, i) => i !== idx && (p.marks[key] ?? 0) < 3);
+  if (anyoneOpen) {
+    player.cricketScore += segment;
+    syncLeagueSide(state, idx);
+  }
+}
+
 function cricketHasWon(
   player: PlayerLegState,
   all: PlayerLegState[],
@@ -566,6 +656,29 @@ function cricketHasWon(
   return all.every((p) => player.cricketScore >= p.cricketScore);
 }
 
+function cricketSideHasWon(
+  state: MatchState,
+  idx: number,
+  targets: number[],
+  scoring: CricketScoring,
+): boolean {
+  const player = state.currentLeg.players[idx]!;
+  if (state.config.teamPlay === "team") {
+    const bothClosed = teammateIndices(idx).every((i) =>
+      targets.every((n) => (state.currentLeg.players[i]?.marks[String(n)] ?? 0) >= 3),
+    );
+    if (!bothClosed) return false;
+    if (scoring === "noScore") return true;
+    const mine = teamCricketScore(state.currentLeg, idx);
+    const others = opposingSideLeaders(idx, state.currentLeg.players.length).map((i) =>
+      teamCricketScore(state.currentLeg, i),
+    );
+    if (scoring === "cutThroat") return others.every((score) => mine <= score);
+    return others.every((score) => mine >= score);
+  }
+  return cricketHasWon(player, state.currentLeg.players, targets, scoring);
+}
+
 function clockHit(dart: DartThrow, target: number, requireMode: "any" | "double" | "triple"): boolean {
   if (target === 25) {
     if (requireMode === "double") return dart.segment === 25 && dart.multiplier === 2;
@@ -575,6 +688,25 @@ function clockHit(dart: DartThrow, target: number, requireMode: "any" | "double"
   if (requireMode === "double") return dart.multiplier === 2;
   if (requireMode === "triple") return dart.multiplier === 3;
   return true;
+}
+
+/** 1…20, then Bull (25). `null` means the board is finished. */
+function nextClockNumber(current: number): number | null {
+  if (current >= 25) return null;
+  if (current === 20) return 25;
+  if (current >= 1 && current < 20) return current + 1;
+  return 25;
+}
+
+/** Advance `steps` numbers past the current target (1 = next, 2 = skip one, 3 = skip two). */
+function advanceClock(current: number, steps: number): { target: number; finished: boolean } {
+  let target = current;
+  for (let i = 0; i < steps; i++) {
+    const next = nextClockNumber(target);
+    if (next == null) return { target: 26, finished: true };
+    target = next;
+  }
+  return { target, finished: false };
 }
 
 function applyClockDart(state: MatchState, dart: DartThrow): ActionResult {
@@ -589,7 +721,8 @@ function applyClockDart(state: MatchState, dart: DartThrow): ActionResult {
   }
 
   if (!player.clockFinished && clockHit(dart, player.nextTarget, mode)) {
-    if (player.nextTarget === 25) {
+    const { target, finished } = advanceClock(player.nextTarget, dart.multiplier);
+    if (finished) {
       player.clockFinished = true;
       player.nextTarget = 26;
       leg.currentVisit.push(dart);
@@ -603,8 +736,7 @@ function applyClockDart(state: MatchState, dart: DartThrow): ActionResult {
       recordVisit(next, visit);
       return completeLeg(next, idx);
     }
-    player.nextTarget += 1;
-    if (player.nextTarget === 21) player.nextTarget = 25;
+    player.nextTarget = target;
   }
 
   leg.currentVisit.push(dart);
@@ -620,24 +752,44 @@ function applyClockDart(state: MatchState, dart: DartThrow): ActionResult {
   return { ok: true, state: next };
 }
 
+function shanghaiTarget(n: number): number {
+  if (n >= 21) return 25;
+  if (n < 1) return 1;
+  return n;
+}
+
+function nextShanghaiTarget(current: number): number {
+  const n = shanghaiTarget(current);
+  if (n >= 20) return 25;
+  return n + 1;
+}
+
 function sequentialShanghai(
   startTarget: number,
   darts: DartThrow[],
 ): { single: boolean; double: boolean; triple: boolean; score: number; shanghai: boolean } {
-  let target = startTarget;
+  let target = shanghaiTarget(startTarget);
   let single = false;
   let dbl = false;
   let triple = false;
   let score = 0;
+  const hitNumbers = new Set<number>();
   for (const d of darts) {
     if (d.segment !== target || d.segment <= 0) continue;
     score += target * d.multiplier;
+    hitNumbers.add(target);
     if (d.multiplier === 1) single = true;
     if (d.multiplier === 2) dbl = true;
     if (d.multiplier === 3) triple = true;
-    target += 1;
+    target = nextShanghaiTarget(target);
   }
-  return { single, double: dbl, triple, score, shanghai: single && dbl && triple };
+  return {
+    single,
+    double: dbl,
+    triple,
+    score,
+    shanghai: single && dbl && triple && hitNumbers.size >= 3,
+  };
 }
 
 function applyShanghaiDart(state: MatchState, dart: DartThrow): ActionResult {
@@ -646,13 +798,14 @@ function applyShanghaiDart(state: MatchState, dart: DartThrow): ActionResult {
   const idx = leg.currentPlayerIndex;
   const player = leg.players[idx]!;
 
+  player.nextTarget = shanghaiTarget(player.nextTarget);
+
   if (leg.currentVisit.length === 0) {
     leg.visitStartSnapshot = clone(leg.players);
   }
-
   if (dart.segment === player.nextTarget && dart.segment > 0) {
     player.shanghaiScore += player.nextTarget * dart.multiplier;
-    player.nextTarget += 1;
+    player.nextTarget = nextShanghaiTarget(player.nextTarget);
   }
   leg.currentVisit.push(dart);
   next.lastEvent = null;
@@ -705,10 +858,10 @@ function completeShanghaiVisit(
     }
     leg.shanghaiRound = round + 1;
     leg.roundVisits = 0;
-    nextTurn(leg);
+    nextTurn(next);
     return { ok: true, state: next };
   }
-  nextTurn(leg);
+  nextTurn(next);
   return { ok: true, state: next };
 }
 
@@ -722,7 +875,7 @@ function finishShanghaiGame(state: MatchState): ActionResult {
   state.currentLeg.shanghaiRound += 1;
   state.currentLeg.roundVisits = 0;
   state.lastEvent = `Gleichstand – weiter bis jemand führt (Runde ${state.currentLeg.shanghaiRound})`;
-  nextTurn(state.currentLeg);
+  nextTurn(state);
   return { ok: true, state };
 }
 
@@ -850,18 +1003,25 @@ function completeLeg(state: MatchState, winnerIndex: number): ActionResult {
   const next = state;
   next.currentLeg.winnerIndex = winnerIndex;
   next.lastWinnerIndex = winnerIndex;
-  next.legsWon[winnerIndex] = (next.legsWon[winnerIndex] ?? 0) + 1;
+  const credited = creditIndices(next.config, winnerIndex);
+  for (const i of credited) {
+    next.legsWon[i] = (next.legsWon[i] ?? 0) + 1;
+  }
   if (!next.matchLegsWon || next.matchLegsWon.length !== next.config.players.length) {
     next.matchLegsWon = Array.from({ length: next.config.players.length }, () => 0);
   }
-  next.matchLegsWon[winnerIndex] = (next.matchLegsWon[winnerIndex] ?? 0) + 1;
+  for (const i of credited) {
+    next.matchLegsWon[i] = (next.matchLegsWon[i] ?? 0) + 1;
+  }
   if (!next.legReports) next.legReports = [];
   next.legReports = [...next.legReports, snapshotCompletedLeg(next, winnerIndex)];
-  const name = next.config.players[winnerIndex]!.name;
+  const name = winnerLabel(next.config, winnerIndex);
   next.lastEvent = `${name} gewinnt das Leg`;
 
   if ((next.legsWon[winnerIndex] ?? 0) >= next.config.legsToWinSet) {
-    next.setsWon[winnerIndex] = (next.setsWon[winnerIndex] ?? 0) + 1;
+    for (const i of credited) {
+      next.setsWon[i] = (next.setsWon[i] ?? 0) + 1;
+    }
     if ((next.setsWon[winnerIndex] ?? 0) >= next.config.setsToWin) {
       next.status = "matchOver";
       next.lastEvent = `${name} gewinnt das Match`;
@@ -879,7 +1039,7 @@ function shouldBullUpNext(state: MatchState): boolean {
   if (state.config.bullUpLastLeg === false) return false;
   const need = Math.max(1, state.config.legsToWinSet);
   if (need < 2) return false;
-  const oneAway = (state.legsWon ?? []).filter((n) => n >= need - 1).length;
+  const oneAway = uniqueSideCount(state.legsWon ?? [], state.config, need - 1);
   return oneAway >= 2;
 }
 
@@ -897,7 +1057,9 @@ function resetOpenVisit(leg: LegState): void {
 function startNextLeg(state: MatchState): MatchState {
   const n = state.config.players.length;
   const prevFirst = state.currentLeg.firstThrowerIndex ?? 0;
-  const nextFirst = (prevFirst + 1) % n;
+  const nextFirst = isTeamFormat(state.config)
+    ? nextTeamFirstThrower(state.config, prevFirst)
+    : (prevFirst + 1) % n;
   const resetLegs = state.status === "setOver";
   const next = clone(state);
   if (resetLegs) {
@@ -1092,6 +1254,10 @@ export function hintForState(state: MatchState): string | null {
   if (!outMode || outMode === "straight") return null;
   const remaining = remainingPreview(state);
   if (remaining == null) return null;
+  const idx = state.currentLeg.currentPlayerIndex;
+  if (state.config.gameType === "x01" && state.config.teamPlay === "team" && isCheckoutFrozen(state.currentLeg, idx)) {
+    return "Ausmachen gesperrt";
+  }
   const dartsLeft = 3 - state.currentLeg.currentVisit.length;
   return checkoutHint(remaining, outMode, Math.max(1, dartsLeft));
 }

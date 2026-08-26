@@ -10,6 +10,7 @@ import {
 } from "@shared/index";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppVersion from "./components/AppVersion";
+import { DesktopUpdateBanner } from "./components/DesktopUpdate";
 import TabBar, { type AppTab } from "./components/TabBar";
 import { loadAdminToken, saveAdminToken } from "./lib/adminSession";
 import { discoverServerInfo } from "./lib/statsApi";
@@ -378,6 +379,7 @@ export default function App() {
 
   return (
     <div className="app-root min-h-[100dvh]" data-layout={layout}>
+      {desktop?.checkUpdates ? <DesktopUpdateBanner /> : null}
       {showChrome && (
         <TabBar tab={tab} admin={Boolean(adminToken)} onTab={setTab} />
       )}
@@ -502,6 +504,7 @@ export default function App() {
           joinUrl={showJoinQr ? joinUrl : null}
           apiBase={apiBase}
           origin={origin}
+          error={error}
           onChange={updateConfig}
           onStart={() =>
             socket.send({ type: "startMatch", boardId: boardId || undefined, boardName: boardName || undefined })
@@ -526,7 +529,7 @@ export default function App() {
           connected={connected}
           sound={sound}
           error={error}
-          isHost={Boolean(desktop) || Boolean(snap.isHost)}
+          isHost={Boolean(desktop) || Boolean(snap.isHost) || offline || snap.mode === "local"}
           onAction={sendAction}
           onSound={toggleSound}
           onHome={

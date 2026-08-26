@@ -1,6 +1,7 @@
 import { formatPlayerPassLabel, isTrainingTeam } from "@shared/index";
 import { useEffect, useState } from "react";
 import AppVersion from "../components/AppVersion";
+import { DesktopUpdatePanel } from "../components/DesktopUpdate";
 import MatchReportTable from "../components/MatchReportTable";
 import {
   assignPlayerTeamApi,
@@ -426,6 +427,7 @@ export default function Admin({
           >
             Speichern
           </button>
+          <DesktopUpdatePanel />
         </section>
       )}
 

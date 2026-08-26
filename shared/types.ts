@@ -4,6 +4,9 @@ export type InputMode = "single" | "total";
 export type InputSource = "pad" | "autodarts";
 export type CricketScoring = "normal" | "cutThroat" | "noScore";
 
+/** solo = bisher (jeder für sich). league = ein Score pro Team. team = eigene Scores, Team-Regeln. */
+export type TeamPlayMode = "solo" | "league" | "team";
+
 export type InMode = "straight" | "double";
 export type OutMode = "straight" | "double" | "master";
 export type ClockRequire = "any" | "double" | "triple";
@@ -78,8 +81,15 @@ export interface MatchConfig {
   elimination: EliminationOptions;
   clock: ClockOptions;
   shanghai: ShanghaiOptions;
-  /** 0–2 Teams for a casual or Wettkampf match. */
+  /** Selected roster teams for the match (filter + labels). Default two when Liga-Team / Team. */
   teams: TeamRef[];
+  /**
+   * x01/Cricket only. `solo` = 1–8 Einzelspieler.
+   * `league` / `team` = 2–4 Teams à zwei Spieler. Liga teilt den Zähler; Team hat eigene Scores
+   * (501-Ausmachen gesperrt, wenn der Partner mehr Rest hat als jedes gegnerische Team; Cricket-Punkte erst wenn beide Teamkollegen geschlossen haben).
+   * Wurffolge: erst alle Ersten (A1–B1–C1–…), dann alle Zweiten; Startteam dreht die Teamreihe.
+   */
+  teamPlay?: TeamPlayMode;
   /** Pause before the deciding last leg so the beginner can be chosen (ausbullen). Default on. */
   bullUpLastLeg: boolean;
 }

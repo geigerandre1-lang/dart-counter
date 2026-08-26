@@ -2,6 +2,26 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.1.3] - 2026-08-26
+
+### Neu
+
+- Team-Modus für x01 und Cricket: **Liga-Team** (ein Zähler pro Mannschaft) und **Team** (eigene Scores, Team-Regeln beim Ausmachen / Cricket-Schließen)
+- Desktop: Update aus GitHub Releases in der App (prüfen, Version wählen, **Aktualisieren**). Privates Repo: optionales GitHub-Token (classic PAT, Recht `repo`)
+
+### Geändert
+
+- Kiosk ist aus, außer `STEELDART_KIOSK=1`. Windows und Pi starten im maximierten Fenster; F11 bleibt Vollbild.
+- Teamspiele: Anzeige nach Mannschaft (Team, dann beide Spieler). Ohne ausgewählte Mannschaften werden leere Plätze beim Start dauerhaft als Spieler angelegt; mit Mannschaften startet das Match erst, wenn jeder Platz belegt ist.
+- Elimination: Standard-Ziel ist **301** (nicht mehr 501).
+- Around the Clock: richtiges Doppel überspringt die nächste Zahl, richtiges Triple die nächsten zwei.
+- Shanghai: nach 20 kommt Bull (nicht 21).
+- Legs/Sätze: x01 bleibt First to 3 / 1 Satz; alle anderen Spiele starten mit 1 / 1.
+
+### Behoben
+
+- Lokal: „Neues Spiel“ ging fehl mit „Nur der Host kann das Match beenden“, wenn ein anderer Tab oder ein zweites Gerät zuerst verbunden war.
+
 ## [1.1.2] - 2026-08-25
 
 ### Neu

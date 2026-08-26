@@ -992,6 +992,50 @@ export class StatsStore {
     return { ok: true, player: this.getPlayer(player.id) ?? player };
   }
 
+  ensurePlayerByName(name: string): RegisteredPlayer | undefined {
+    const trimmed = name.trim();
+    if (!trimmed) return undefined;
+    const key = nameKey(trimmed);
+    const noPass = this.db.get<{ id: string }>(
+      "SELECT id FROM players WHERE name_key = ? AND (pass_nr IS NULL OR pass_nr = '')",
+      key,
+    );
+    if (noPass) return this.getPlayer(noPass.id);
+    const any = this.db.get<{ id: string }>("SELECT id FROM players WHERE name_key = ?", key);
+    if (any) return this.getPlayer(any.id);
+    const created = this.createPlayer(trimmed);
+    if (created.ok) return created.player;
+    const again = this.db.get<{ id: string }>("SELECT id FROM players WHERE name_key = ?", key);
+    return again ? this.getPlayer(again.id) : undefined;
+  }
+
+  bindMatchPlayers(config: MatchConfig): { ok: true; players: Player[] } | { ok: false; error: string } {
+    const players = config.players ?? [];
+    if ((config.teams ?? []).length > 0) {
+      const resolved: Player[] = [];
+      for (const p of players) {
+        const full = p.id ? this.getPlayer(p.id) : undefined;
+        if (!full) return { ok: false, error: "Bitte für jeden Platz einen Spieler zuweisen." };
+        resolved.push(toMatchPlayer(full));
+      }
+      return { ok: true, players: resolved };
+    }
+    const resolved: Player[] = [];
+    for (let i = 0; i < players.length; i++) {
+      const p = players[i]!;
+      const full = p.id ? this.getPlayer(p.id) : undefined;
+      if (full) {
+        resolved.push(toMatchPlayer(full));
+        continue;
+      }
+      const name = (p.name || `Spieler ${i + 1}`).trim() || `Spieler ${i + 1}`;
+      const created = this.ensurePlayerByName(name);
+      if (!created) return { ok: false, error: "Spieler konnte nicht angelegt werden." };
+      resolved.push(toMatchPlayer(created));
+    }
+    return { ok: true, players: resolved };
+  }
+
   seedDefaultPlayers(): void {
     const now = Date.now();
     for (const def of DEFAULT_PLAYERS) {

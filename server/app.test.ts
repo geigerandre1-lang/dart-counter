@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
 import { STEELDART_APP, deployModeFromEnv, startServer } from "./app.js";
 import { getAdminPassword, issueAdminToken } from "./admin.js";
-import { APP_VERSION } from "../shared/index.js";
+import { APP_VERSION, createDefaultConfig } from "../shared/index.js";
 import { openStatsStore } from "./store.js";
 
 const dirs: string[] = [];
@@ -32,12 +32,17 @@ function openWs(port: number): Promise<WebSocket> {
   });
 }
 
-function waitType(socket: WebSocket, type: string): Promise<Record<string, unknown>> {
+function waitType(
+  socket: WebSocket,
+  type: string,
+  match?: (msg: Record<string, unknown>) => boolean,
+): Promise<Record<string, unknown>> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => reject(new Error(`timeout waiting for ${type}`)), 4000);
     const onMsg = (raw: WebSocket.RawData) => {
       const msg = JSON.parse(String(raw)) as { type: string };
       if (msg.type !== type) return;
+      if (match && !match(msg as Record<string, unknown>)) return;
       clearTimeout(timer);
       socket.off("message", onMsg);
       resolve(msg as Record<string, unknown>);
@@ -618,6 +623,100 @@ describe("toSetup ends the match", () => {
         } catch {
           /* ignore */
         }
+      }
+      await started.close();
+    }
+  });
+
+  it("lets any local client end the match", async () => {
+    const started = await startServer({
+      port: 39352,
+      host: "127.0.0.1",
+      mode: "offline",
+      dbPath: tmpDb(),
+      publicDir: null,
+    });
+    const sockets: WebSocket[] = [];
+    try {
+      const first = await openWs(started.port);
+      sockets.push(first);
+      const startedSnap = waitType(
+        first,
+        "snapshot",
+        (msg) => Boolean((msg.snapshot as { match?: unknown } | undefined)?.match),
+      );
+      first.send(JSON.stringify({ type: "startMatch" }));
+      await startedSnap;
+
+      const second = await openWs(started.port);
+      sockets.push(second);
+      const ended = waitType(
+        second,
+        "snapshot",
+        (msg) => (msg.snapshot as { match?: unknown } | undefined)?.match == null,
+      );
+      second.send(JSON.stringify({ type: "toSetup" }));
+      const setup = (await ended) as { snapshot?: { match?: unknown; phase?: string } };
+      expect(setup.snapshot?.match).toBeNull();
+      expect(setup.snapshot?.phase).toBe("setup");
+    } finally {
+      for (const socket of sockets) {
+        try {
+          socket.close();
+        } catch {
+          /* ignore */
+        }
+      }
+      await started.close();
+    }
+  });
+});
+
+describe("startMatch roster", () => {
+  it("refuses a team match when clubs are selected and slots are empty", async () => {
+    const started = await startServer({
+      port: 39351,
+      host: "127.0.0.1",
+      mode: "offline",
+      dbPath: tmpDb(),
+      publicDir: null,
+    });
+    const socket = await openWs(started.port);
+    try {
+      const updated = waitType(
+        socket,
+        "snapshot",
+        (msg) => ((msg.snapshot as { config?: { teams?: unknown[] } } | undefined)?.config?.teams?.length ?? 0) > 0,
+      );
+      socket.send(
+        JSON.stringify({
+          type: "updateConfig",
+          config: {
+            ...createDefaultConfig(),
+            teamPlay: "team",
+            teams: [
+              { id: "t1", name: "Alpha" },
+              { id: "t2", name: "Beta" },
+            ],
+            players: [
+              { id: "", name: "" },
+              { id: "", name: "" },
+              { id: "", name: "" },
+              { id: "", name: "" },
+            ],
+          },
+        }),
+      );
+      await updated;
+      const failed = waitType(socket, "error");
+      socket.send(JSON.stringify({ type: "startMatch" }));
+      const err = await failed;
+      expect(err.message).toBe("Bitte für jeden Platz einen Spieler zuweisen.");
+    } finally {
+      try {
+        socket.close();
+      } catch {
+        /* ignore */
       }
       await started.close();
     }

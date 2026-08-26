@@ -13,7 +13,6 @@ import {
   hydrateMatch,
   isLiveMonitorMatch,
   normalizeConfig,
-  toMatchPlayer,
   preferLanUrl,
   ROOM_IDLE_MS,
   STEELDART_APP,
@@ -858,12 +857,14 @@ async function bootServer(options: StartServerOptions = {}): Promise<StartedServ
 
         if (msg.type === "startMatch") {
           applyBoard(joined, msg.boardId, msg.boardName);
+          const bound = store.bindMatchPlayers(joined.config);
+          if (!bound.ok) {
+            send(ws, { type: "error", message: bound.error });
+            return;
+          }
           joined.config = normalizeConfig({
             ...joined.config,
-            players: joined.config.players.map((p) => {
-              const full = store.getPlayer(p.id);
-              return full ? toMatchPlayer(full) : toMatchPlayer(p);
-            }),
+            players: bound.players,
           });
           joined.match = createMatch(joined.config);
           attachSpieltag(joined);
@@ -873,7 +874,7 @@ async function bootServer(options: StartServerOptions = {}): Promise<StartedServ
         }
 
         if (msg.type === "toSetup") {
-          if (joined.hostClientId && clientId !== joined.hostClientId) {
+          if (joined.mode !== "local" && joined.hostClientId && clientId !== joined.hostClientId) {
             send(ws, { type: "error", message: "Nur der Host kann das Match beenden." });
             return;
           }
@@ -891,7 +892,7 @@ async function bootServer(options: StartServerOptions = {}): Promise<StartedServ
           }
           const action = injectTurn(joined.match, msg.action);
           const hostOnly = action.type === "SET_LEG_STARTER" || action.type === "REOPEN_BULL_UP";
-          if (hostOnly && clientId !== joined.hostClientId) {
+          if (hostOnly && joined.mode !== "local" && clientId !== joined.hostClientId) {
             send(ws, { type: "error", message: "Nur der Host kann Ausbullen festlegen." });
             return;
           }

@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 export STEELDART_MODE="${STEELDART_MODE:-offline}"
-export STEELDART_KIOSK="${STEELDART_KIOSK:-1}"
+# Kiosk nur bei explizitem STEELDART_KIOSK=1 (kein Default).
 export DISPLAY="${DISPLAY:-:0}"
 
 if [ -x "./release/linux-arm64-unpacked/steeldart-counter" ]; then

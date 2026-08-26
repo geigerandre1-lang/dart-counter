@@ -1,16 +1,17 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
-import type { CricketScoring, GameType, MatchConfig } from "@shared/index";
-import { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS, X01_PRESETS, randomCricketSet, toMatchPlayer } from "@shared/index";
+import type { CricketScoring, GameType, MatchConfig, TeamPlayMode } from "@shared/index";
+import { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS, TEAM_COUNT_OPTIONS, X01_PRESETS, defaultMatchLength, defaultTeamFirstThrower, fallbackTeamLabel, isTeamFormat, playingTeamCount, randomCricketSet, sideOf, supportsTeamPlay, teamSlotCount, toMatchPlayer } from "@shared/index";
 import JoinQr from "../components/JoinQr";
+import { TEAM_PLAY_BLURBS, TEAM_PLAY_LABELS } from "../lib/labels";
 import { createPlayer, fetchPlayers, fetchTeams, type RegisteredPlayer, type TeamTree } from "../lib/statsApi";
 
 const GAMES: { id: GameType; title: string; blurb: string }[] = [
   { id: "x01", title: "x01", blurb: "301 / 501 / 701 / 901" },
   { id: "cricket", title: "Cricket", blurb: "15–20 + Bull · Normal, CutThroat oder No Score" },
   { id: "elimination", title: "Elimination", blurb: "Aufzählen bis x01 – gleicher Score setzt Gegner auf 0" },
-  { id: "clock", title: "Around the Clock", blurb: "1 → 20 → Bull" },
-  { id: "shanghai", title: "Shanghai", blurb: "Immer die nächste Zahl; S+D+T gewinnt" },
+  { id: "clock", title: "Around the Clock", blurb: "1 → 20 → Bull · D überspringt 1, T überspringt 2" },
+  { id: "shanghai", title: "Shanghai", blurb: "1 → 20 → Bull · S+D+T gewinnt" },
 ];
 
 interface Props {
@@ -26,6 +27,7 @@ interface Props {
   onChangeMode?: () => void;
   apiBase?: string;
   origin?: string | null;
+  error?: string | null;
 }
 
 function Chip({
@@ -93,6 +95,73 @@ function pickerGroups(
   }));
 }
 
+function teamSideStarts(firstThrowerIndex: number, side: number): boolean {
+  return sideOf(firstThrowerIndex) === side;
+}
+
+function PlayerSlot({
+  index,
+  config,
+  players,
+  registry,
+  teams,
+  playingTeams,
+  onPick,
+  onFirst,
+}: {
+  index: number;
+  config: MatchConfig;
+  players: MatchConfig["players"];
+  registry: RegisteredPlayer[];
+  teams: TeamTree[];
+  playingTeams: { id: string; name: string }[];
+  onPick: (index: number, id: string) => void;
+  onFirst?: () => void;
+}) {
+  const p = players[index];
+  if (!p) return null;
+  const used = new Set(players.filter((_, idx) => idx !== index).map((x) => x.id).filter(Boolean));
+  const slotTeams =
+    isTeamFormat(config) && playingTeams.length === playingTeamCount(config)
+      ? [playingTeams[sideOf(index)]!]
+      : playingTeams;
+  const grouped = pickerGroups(registry, teams, slotTeams, used, p.id);
+  return (
+    <div className="flex items-center gap-3">
+      <select
+        value={p.id}
+        onChange={(e) => onPick(index, e.target.value)}
+        className="min-h-touch flex-1 rounded-2xl bg-ink-950 px-4 outline-none ring-amber-glow/30 focus:ring"
+      >
+        <option value="">Spieler wählen…</option>
+        {grouped.map((group) =>
+          group.label ? (
+            <optgroup key={group.label} label={group.label}>
+              {group.players.map((pl) => (
+                <option key={pl.id} value={pl.id}>
+                  {pl.name}
+                </option>
+              ))}
+            </optgroup>
+          ) : (
+            group.players.map((pl) => (
+              <option key={pl.id} value={pl.id}>
+                {pl.name}
+                {pl.teamName ? ` · ${pl.teamName}` : ""}
+              </option>
+            ))
+          ),
+        )}
+      </select>
+      {onFirst ? (
+        <Chip active={(config.firstThrowerIndex ?? 0) === index} onClick={onFirst}>
+          Wirft zuerst
+        </Chip>
+      ) : null}
+    </div>
+  );
+}
+
 export default function Setup({
   config,
   code,
@@ -106,6 +175,7 @@ export default function Setup({
   onChangeMode,
   apiBase = "",
   origin = null,
+  error = null,
 }: Props) {
   const players = config.players ?? [];
   const n = players.length;
@@ -117,7 +187,11 @@ export default function Setup({
   const [newPassNr, setNewPassNr] = useState("");
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [otherCode, setOtherCode] = useState("");
-  const ready = players.every((p) => p.id && p.name.trim());
+  const teamsSelected = playingTeams.length > 0;
+  const registryIds = new Set(registry.map((p) => p.id));
+  const ready = teamsSelected
+    ? players.every((p) => Boolean(p.id && registryIds.has(p.id) && p.name.trim()))
+    : true;
   const onChangeRef = useRef(onChange);
   const configRef = useRef(config);
   onChangeRef.current = onChange;
@@ -155,24 +229,13 @@ export default function Setup({
           const full = players.find((x) => x.id === slot.id);
           return Boolean(full && fits(full));
         };
-        if (slots.every(slotOk)) return;
-        const eligible = players.filter(fits);
-        const preferred = ["Spieler 1", "Spieler 2"]
-          .map((name) => eligible.find((p) => p.name === name))
-          .filter((p): p is RegisteredPlayer => Boolean(p));
-        const rest = eligible.filter((p) => !preferred.some((x) => x.id === p.id));
-        const pool = [...preferred, ...rest];
-        const used = new Set<string>();
-        const nextPlayers = slots.map((slot) => {
-          if (slotOk(slot) && !used.has(slot.id)) {
-            used.add(slot.id);
-            return slot;
-          }
-          const pick = pool.find((p) => !used.has(p.id));
-          if (!pick) return { id: "", name: "" };
-          used.add(pick.id);
-          return toMatchPlayer(pick);
-        });
+        const nextPlayers = slots.map((slot) =>
+          slotOk(slot) ? slot : { id: "", name: "", teamId: null, teamName: null },
+        );
+        const changed = nextPlayers.some(
+          (p, i) => p.id !== (slots[i]?.id ?? "") || p.name !== (slots[i]?.name ?? ""),
+        );
+        if (!changed) return;
         onChangeRef.current({ ...cfg, players: nextPlayers });
       })
       .catch((err) => {
@@ -194,6 +257,44 @@ export default function Setup({
     });
   }
 
+  function setTeamPlay(mode: TeamPlayMode) {
+    if (mode === "solo") {
+      const nextPlayers = Array.from({ length: 2 }, (_, i) => ({
+        id: players[i]?.id ?? "",
+        name: players[i]?.name ?? "",
+        teamId: players[i]?.teamId ?? null,
+        teamName: players[i]?.teamName ?? null,
+      }));
+      onChange({
+        ...config,
+        teamPlay: "solo",
+        players: nextPlayers,
+        firstThrowerIndex: Math.min(config.firstThrowerIndex ?? 1, Math.max(0, nextPlayers.length - 1)),
+      });
+      return;
+    }
+    const teamCount = isTeamFormat(config) ? playingTeamCount(config) : 2;
+    const nextPlayers = Array.from({ length: teamSlotCount(teamCount) }, (_, i) => ({
+      id: players[i]?.id ?? "",
+      name: players[i]?.name ?? "",
+      teamId: players[i]?.teamId ?? null,
+      teamName: players[i]?.teamName ?? null,
+    }));
+    const teamIds = selectedTeamIds(playingTeams);
+    const filteredPlayers = nextPlayers.map((slot) => {
+      const full = registry.find((p) => p.id === slot.id);
+      const teamId = full?.teamId ?? slot.teamId;
+      if (playerFitsTeamSelection({ teamId }, teamIds)) return slot;
+      return { id: "", name: "", teamId: null, teamName: null };
+    });
+    onChange({
+      ...config,
+      teamPlay: mode,
+      players: filteredPlayers,
+      firstThrowerIndex: defaultTeamFirstThrower(teamCount),
+    });
+  }
+
   function pickPlayer(i: number, id: string) {
     const selected = registry.find((p) => p.id === id);
     const nextPlayers = players.map((p, idx) =>
@@ -210,8 +311,30 @@ export default function Setup({
       if (playerFitsTeamSelection({ teamId }, teamIds)) return slot;
       return { id: "", name: "" };
     });
-    onChange({ ...config, teams: next, players: nextPlayers });
+    onChange({
+      ...config,
+      teams: next,
+      players: nextPlayers,
+      firstThrowerIndex: isTeamFormat(config) ? defaultTeamFirstThrower(playingTeamCount(config)) : config.firstThrowerIndex,
+    });
   }
+
+  function setTeamCount(count: number) {
+    const slots = teamSlotCount(count);
+    const nextPlayers = Array.from({ length: slots }, (_, i) => ({
+      id: players[i]?.id ?? "",
+      name: players[i]?.name ?? "",
+      teamId: players[i]?.teamId ?? null,
+      teamName: players[i]?.teamName ?? null,
+    }));
+    onChange({
+      ...config,
+      players: nextPlayers,
+      firstThrowerIndex: defaultTeamFirstThrower(count),
+    });
+  }
+
+  const dartPad = config.inputSource !== "autodarts";
 
   return (
     <div className="safe-pad mx-auto min-h-[100dvh] max-w-4xl px-4 py-6">
@@ -285,7 +408,15 @@ export default function Setup({
           {GAMES.map((g) => (
             <button
               key={g.id}
-              onClick={() => onChange({ ...config, gameType: g.id, inputMode: g.id === "x01" ? config.inputMode : "single" })}
+              onClick={() =>
+                onChange({
+                  ...config,
+                  gameType: g.id,
+                  ...(g.id === config.gameType ? {} : defaultMatchLength(g.id)),
+                  inputMode: g.id === "x01" ? config.inputMode : "single",
+                  teamPlay: supportsTeamPlay(g.id) ? config.teamPlay ?? "solo" : "solo",
+                })
+              }
               className={`rounded-2xl p-4 text-left ${
                 config.gameType === g.id ? "bg-amber-glow text-ink-950" : "bg-ink-800"
               }`}
@@ -297,240 +428,11 @@ export default function Setup({
         </div>
       </section>
 
-      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
-        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Eingabe</h2>
-        <div className="mb-3 flex flex-wrap gap-2">
-          <Chip
-            active={config.inputSource !== "autodarts"}
-            onClick={() => onChange({ ...config, inputSource: "pad" })}
-          >
-            Tastatur
-          </Chip>
-          <Chip
-            active={config.inputSource === "autodarts"}
-            onClick={() => onChange({ ...config, inputSource: "autodarts" })}
-          >
-            Autodarts
-          </Chip>
-        </div>
-        {config.inputSource === "autodarts" && (
-          <>
-            <label className="block text-sm text-slate-400">Board Manager URL</label>
-            <input
-              value={config.autodartsUrl}
-              onChange={(e) => {
-                const autodartsUrl = e.target.value;
-                onChange({ ...config, autodartsUrl });
-                void desktop?.saveSettings?.({ autodartsUrl });
-              }}
-              placeholder="http://127.0.0.1:3180"
-              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4 outline-none ring-amber-glow/40 focus:ring"
-            />
-            <p className="mt-2 text-xs text-slate-500">
-              Autodarts ist optional und muss oben angewählt werden. Die Desktop-App (Windows / Pi) liest den Board
-              Manager im selben Netz. Tastatur bleibt immer als Korrektur da.
-            </p>
-          </>
-        )}
-        {config.inputSource !== "autodarts" && (
-          <p className="text-xs text-slate-500">Treffer per Tastatur. Autodarts kannst du jederzeit dazuwählen.</p>
-        )}
-      </section>
-
-      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
-        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Spieler ({n})</h2>
-        {teams.length > 0 && (
-          <div className="mb-4">
-            <div className="mb-2 text-sm text-slate-400">Welche Teams spielen? (eines oder zwei)</div>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {teams.map((team) => {
-                const on = playingTeams.some((t) => t.id === team.id);
-                return (
-                  <Chip
-                    key={team.id}
-                    active={on}
-                    onClick={() => {
-                      const next = on
-                        ? playingTeams.filter((t) => t.id !== team.id)
-                        : [...playingTeams, { id: team.id, name: team.name }].slice(0, 2);
-                      setTeamsPlaying(next);
-                    }}
-                  >
-                    {team.name}
-                  </Chip>
-                );
-              })}
-            </div>
-            {playingTeams.length > 0 && (
-              <div className="mb-4 grid gap-3">
-                {teams
-                  .filter((team) => playingTeams.some((t) => t.id === team.id))
-                  .map((team) => (
-                    <div key={team.id} className="rounded-2xl bg-ink-950 p-3">
-                      <div className="font-display text-xl">{team.name}</div>
-                      <div className="mt-2 text-sm text-slate-300">
-                        {(team.players ?? []).length
-                          ? (team.players ?? []).map((p) => p.name).join(" · ")
-                          : "Keine Spieler — in Admin hinzufügen"}
-                      </div>
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
-        )}
-        <div className="mb-4 flex flex-wrap gap-2">
-          {Array.from({ length: 8 }, (_, i) => i + 1).map((count) => (
-            <Chip key={count} active={n === count} onClick={() => setPlayers(count)}>
-              {count}
-            </Chip>
-          ))}
-        </div>
-        <div className="grid gap-2">
-          {players.map((p, i) => {
-            const used = new Set(players.filter((_, idx) => idx !== i).map((x) => x.id).filter(Boolean));
-            const grouped = pickerGroups(registry, teams, playingTeams, used, p.id);
-            return (
-              <div key={p.id || `slot-${i}`} className="flex items-center gap-3">
-                <select
-                  value={p.id}
-                  onChange={(e) => pickPlayer(i, e.target.value)}
-                  className="min-h-touch flex-1 rounded-2xl bg-ink-950 px-4 outline-none ring-amber-glow/30 focus:ring"
-                >
-                  <option value="">Spieler wählen…</option>
-                  {grouped.map((group) =>
-                    group.label ? (
-                      <optgroup key={group.label} label={group.label}>
-                        {group.players.map((pl) => (
-                          <option key={pl.id} value={pl.id}>
-                            {pl.name}
-                          </option>
-                        ))}
-                      </optgroup>
-                    ) : (
-                      group.players.map((pl) => (
-                        <option key={pl.id} value={pl.id}>
-                          {pl.name}
-                          {pl.teamName ? ` · ${pl.teamName}` : ""}
-                        </option>
-                      ))
-                    ),
-                  )}
-                </select>
-                <Chip active={(config.firstThrowerIndex ?? 0) === i} onClick={() => onChange({ ...config, firstThrowerIndex: i })}>
-                  Wirft zuerst
-                </Chip>
-              </div>
-            );
-          })}
-        </div>
-        <form
-          className="mt-4 flex flex-wrap gap-2"
-          noValidate
-          onSubmit={async (e) => {
-            e.preventDefault();
-            setPlayerError(null);
-            try {
-              const result = await createPlayer(newName, apiBase, desktop, origin, newPassNr.trim() || null);
-              if (!result.ok) {
-                setPlayerError(result.error);
-                return;
-              }
-              setRegistry((cur) =>
-                [...cur, { ...result.player, createdAt: result.player.createdAt ?? Date.now() }].sort((a, b) =>
-                  a.name.localeCompare(b.name, "de"),
-                ),
-              );
-              const empty = players.findIndex((p) => !p.id);
-              const nextPlayers = players.map((p, idx) =>
-                idx === (empty >= 0 ? empty : 0) ? { id: result.player.id, name: result.player.name, teamId: result.player.teamId, teamName: result.player.teamName } : p,
-              );
-              onChange({ ...config, players: nextPlayers });
-              setNewName("");
-              setNewPassNr("");
-            } catch {
-              setPlayerError("Spieler konnte nicht angelegt werden.");
-            }
-          }}
-        >
-          <input
-            value={newName}
-            onChange={(e) => setNewName(e.target.value)}
-            placeholder="Neuen Spieler anlegen"
-            className="min-h-touch flex-1 rounded-2xl bg-ink-950 px-4"
-            autoComplete="off"
-            required={false}
-          />
-          <input
-            value={newPassNr}
-            onChange={(e) => setNewPassNr(e.target.value)}
-            placeholder="Spielernummer/PassNr (optional)"
-            className="min-h-touch w-44 rounded-2xl bg-ink-950 px-4"
-            autoComplete="off"
-            required={false}
-          />
-          <button type="submit" className="min-h-touch rounded-2xl bg-ink-700 px-4 font-bold" disabled={!newName.trim()}>
-            Anlegen
-          </button>
-        </form>
-        {playerError && <p className="mt-2 text-sm text-crimson">{playerError}</p>}
-        {!ready && <p className="mt-2 text-sm text-slate-400">Bitte für jeden Platz einen vorhandenen Spieler wählen.</p>}
-      </section>
-
-      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
-        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Legs &amp; Sätze</h2>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <label className="block">
-            <span className="text-sm text-slate-400">Legs zum Satzgewinn (First to)</span>
-            <input
-              type="number"
-              min={1}
-              max={21}
-              value={config.legsToWinSet}
-              onChange={(e) => onChange({ ...config, legsToWinSet: Number(e.target.value) || 1 })}
-              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
-            />
-          </label>
-          <label className="block">
-            <span className="text-sm text-slate-400">Sätze zum Matchsieg (1 = nur Legs)</span>
-            <input
-              type="number"
-              min={1}
-              max={21}
-              value={config.setsToWin}
-              onChange={(e) => onChange({ ...config, setsToWin: Number(e.target.value) || 1 })}
-              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
-            />
-          </label>
-        </div>
-        <label className="mt-5 flex min-h-touch items-center gap-3 rounded-2xl bg-ink-950 px-4">
-          <input
-            type="checkbox"
-            checked={config.bullUpLastLeg !== false}
-            onChange={(e) => onChange({ ...config, bullUpLastLeg: e.target.checked })}
-          />
-          <span>Letztes Leg ausbullen</span>
-        </label>
-      </section>
-
-      {config.gameType === "x01" && (
-        <section className="mb-6 rounded-3xl bg-ink-800 p-5">
-          <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Eingabe</h2>
-          <div className="flex gap-2">
-            <Chip active={config.inputMode === "single"} onClick={() => onChange({ ...config, inputMode: "single" })}>
-              Einzeleingabe (3 Darts)
-            </Chip>
-            <Chip active={config.inputMode === "total"} onClick={() => onChange({ ...config, inputMode: "total" })}>
-              Gesamteingabe 3-Dart
-            </Chip>
-          </div>
-        </section>
-      )}
-
       {config.gameType === "x01" && (
         <section className="mb-6 rounded-3xl bg-ink-800 p-5">
           <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">x01</h2>
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-2 text-sm text-slate-400">Start-Score</div>
+          <div className="mb-4 flex flex-nowrap items-center gap-2">
             {X01_PRESETS.map((s) => (
               <Chip
                 key={s}
@@ -540,45 +442,59 @@ export default function Setup({
                 {s}
               </Chip>
             ))}
-          </div>
-          <label className="mb-4 block">
-            <span className="text-sm text-slate-400">Eigener Startscore</span>
             <input
               type="number"
               min={2}
               max={10001}
               value={config.x01.startScore}
+              aria-label="Eigener Startscore"
+              title="Eigener Startscore"
               onChange={(e) => onChange({ ...config, x01: { ...config.x01, startScore: Number(e.target.value) || 501 } })}
-              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
+              className="min-h-touch w-24 shrink-0 rounded-2xl bg-ink-950 px-3"
             />
-          </label>
-          <div className="mb-2 text-sm text-slate-400">In</div>
-          <div className="mb-4 flex gap-2">
-            <Chip active={config.x01.inMode === "straight"} onClick={() => onChange({ ...config, x01: { ...config.x01, inMode: "straight" } })}>
-              Straight In
-            </Chip>
-            <Chip active={config.x01.inMode === "double"} onClick={() => onChange({ ...config, x01: { ...config.x01, inMode: "double" } })}>
-              Double In
-            </Chip>
           </div>
-          <div className="mb-2 text-sm text-slate-400">Out</div>
-          <div className="flex flex-wrap gap-2">
-            {(["straight", "double", "master"] as const).map((mode) => (
-              <Chip
-                key={mode}
-                active={config.x01.outMode === mode}
-                onClick={() => onChange({ ...config, x01: { ...config.x01, outMode: mode } })}
-              >
-                {mode === "straight" ? "Straight Out" : mode === "double" ? "Double Out" : "Master Out"}
+          <div className="mb-4 grid grid-cols-2 gap-4">
+            <div>
+              <div className="mb-2 text-sm text-slate-400">In</div>
+              <div className="flex flex-wrap gap-2">
+                <Chip active={config.x01.inMode === "straight"} onClick={() => onChange({ ...config, x01: { ...config.x01, inMode: "straight" } })}>
+                  Straight In
+                </Chip>
+                <Chip active={config.x01.inMode === "double"} onClick={() => onChange({ ...config, x01: { ...config.x01, inMode: "double" } })}>
+                  Double In
+                </Chip>
+              </div>
+            </div>
+            <div>
+              <div className="mb-2 text-sm text-slate-400">Out</div>
+              <div className="flex flex-wrap gap-2">
+                {(["straight", "double", "master"] as const).map((mode) => (
+                  <Chip
+                    key={mode}
+                    active={config.x01.outMode === mode}
+                    onClick={() => onChange({ ...config, x01: { ...config.x01, outMode: mode } })}
+                  >
+                    {mode === "straight" ? "Straight Out" : mode === "double" ? "Double Out" : "Master Out"}
+                  </Chip>
+                ))}
+              </div>
+            </div>
+          </div>
+          <h3 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Team-Modus</h3>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {(["solo", "league", "team"] as const).map((mode) => (
+              <Chip key={mode} active={(config.teamPlay ?? "solo") === mode} onClick={() => setTeamPlay(mode)}>
+                {TEAM_PLAY_LABELS[mode]}
               </Chip>
             ))}
           </div>
+          <p className="text-sm text-slate-400">{TEAM_PLAY_BLURBS[config.teamPlay ?? "solo"]}</p>
         </section>
       )}
 
       {config.gameType === "cricket" && (
         <section className="mb-6 rounded-3xl bg-ink-800 p-5">
-          <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Cricket-Modus</h2>
+          <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Cricket</h2>
           <div className="mb-4 grid gap-2">
             {(
               [
@@ -618,7 +534,7 @@ export default function Setup({
               </button>
             ))}
           </div>
-          <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Cricket-Zahlen</h2>
+          <h3 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Cricket-Zahlen</h3>
           <div className="mb-3 flex flex-wrap gap-2">
             <Chip
               active={
@@ -673,13 +589,23 @@ export default function Setup({
               Bull
             </button>
           </div>
+          <h3 className="mb-3 mt-6 text-xs uppercase tracking-[0.25em] text-slate-400">Team-Modus</h3>
+          <div className="mb-3 flex flex-wrap gap-2">
+            {(["solo", "league", "team"] as const).map((mode) => (
+              <Chip key={mode} active={(config.teamPlay ?? "solo") === mode} onClick={() => setTeamPlay(mode)}>
+                {TEAM_PLAY_LABELS[mode]}
+              </Chip>
+            ))}
+          </div>
+          <p className="text-sm text-slate-400">{TEAM_PLAY_BLURBS[config.teamPlay ?? "solo"]}</p>
         </section>
       )}
 
       {config.gameType === "elimination" && (
         <section className="mb-6 rounded-3xl bg-ink-800 p-5">
           <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Elimination</h2>
-          <div className="mb-3 flex flex-wrap gap-2">
+          <div className="mb-2 text-sm text-slate-400">Ziel-Score</div>
+          <div className="mb-4 flex flex-nowrap items-center gap-2">
             {X01_PRESETS.map((s) => (
               <Chip
                 key={s}
@@ -689,46 +615,51 @@ export default function Setup({
                 {s}
               </Chip>
             ))}
-          </div>
-          <label className="mb-4 block">
-            <span className="text-sm text-slate-400">Eigenes Ziel</span>
             <input
               type="number"
               min={2}
               max={10001}
               value={config.elimination.target}
+              aria-label="Eigenes Ziel"
+              title="Eigenes Ziel"
               onChange={(e) =>
-                onChange({ ...config, elimination: { ...config.elimination, target: Number(e.target.value) || 501 } })
+                onChange({ ...config, elimination: { ...config.elimination, target: Number(e.target.value) || 301 } })
               }
-              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
+              className="min-h-touch w-24 shrink-0 rounded-2xl bg-ink-950 px-3"
             />
-          </label>
-          <div className="mb-2 text-sm text-slate-400">In</div>
-          <div className="mb-4 flex gap-2">
-            <Chip
-              active={config.elimination.inMode === "straight"}
-              onClick={() => onChange({ ...config, elimination: { ...config.elimination, inMode: "straight" } })}
-            >
-              Straight In
-            </Chip>
-            <Chip
-              active={config.elimination.inMode === "double"}
-              onClick={() => onChange({ ...config, elimination: { ...config.elimination, inMode: "double" } })}
-            >
-              Double In
-            </Chip>
           </div>
-          <div className="mb-2 text-sm text-slate-400">Out</div>
-          <div className="mb-4 flex flex-wrap gap-2">
-            {(["straight", "double", "master"] as const).map((mode) => (
-              <Chip
-                key={mode}
-                active={config.elimination.outMode === mode}
-                onClick={() => onChange({ ...config, elimination: { ...config.elimination, outMode: mode } })}
-              >
-                {mode === "straight" ? "Straight Out" : mode === "double" ? "Double Out" : "Master Out"}
-              </Chip>
-            ))}
+          <div className="mb-4 grid grid-cols-2 gap-4">
+            <div>
+              <div className="mb-2 text-sm text-slate-400">In</div>
+              <div className="flex flex-wrap gap-2">
+                <Chip
+                  active={config.elimination.inMode === "straight"}
+                  onClick={() => onChange({ ...config, elimination: { ...config.elimination, inMode: "straight" } })}
+                >
+                  Straight In
+                </Chip>
+                <Chip
+                  active={config.elimination.inMode === "double"}
+                  onClick={() => onChange({ ...config, elimination: { ...config.elimination, inMode: "double" } })}
+                >
+                  Double In
+                </Chip>
+              </div>
+            </div>
+            <div>
+              <div className="mb-2 text-sm text-slate-400">Out</div>
+              <div className="flex flex-wrap gap-2">
+                {(["straight", "double", "master"] as const).map((mode) => (
+                  <Chip
+                    key={mode}
+                    active={config.elimination.outMode === mode}
+                    onClick={() => onChange({ ...config, elimination: { ...config.elimination, outMode: mode } })}
+                  >
+                    {mode === "straight" ? "Straight Out" : mode === "double" ? "Double Out" : "Master Out"}
+                  </Chip>
+                ))}
+              </div>
+            </div>
           </div>
           <div className="mb-2 text-sm text-slate-400">Modus</div>
           <div className="mb-3 flex flex-wrap gap-2">
@@ -772,11 +703,15 @@ export default function Setup({
               </Chip>
             ))}
           </div>
+          <p className="mt-3 text-sm text-slate-400">
+            Richtiges Doppel überspringt die nächste Zahl, richtiges Triple die nächsten zwei. Doppel 19 landet auf
+            Bull; Triple 19 oder Doppel/Triple 20 beendet ohne Bull.
+          </p>
         </section>
       )}
 
       {config.gameType === "shanghai" && (
-        <section className="mb-8 rounded-3xl bg-ink-800 p-5">
+        <section className="mb-6 rounded-3xl bg-ink-800 p-5">
           <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Shanghai</h2>
           <label className="mb-4 block">
             <span className="text-sm text-slate-400">Letzte Zahl (Standard 7)</span>
@@ -797,11 +732,274 @@ export default function Setup({
           </Chip>
           <p className="mt-3 text-sm text-slate-400">
             Immer nach oben: nur die aktuelle Zahl zählt, danach die nächste (S6, T7, D8 in einer Aufnahme ist möglich).
-            Single + Double + Triple in einer Aufnahme (beliebige Zahlen der Folge) gewinnt sofort. Nach 7 Runden ohne
-            Shanghai entscheidet die höchste Punktzahl – bei Gleichstand wird weitergespielt, bis jemand führt.
+            Nach 20 kommt Bull. Single + Double + Triple in einer Aufnahme (beliebige Zahlen der Folge) gewinnt sofort.
+            Nach 7 Runden ohne Shanghai entscheidet die höchste Punktzahl – bei Gleichstand wird weitergespielt, bis
+            jemand führt.
           </p>
         </section>
       )}
+
+      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
+        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Spieler ({n})</h2>
+        {teams.length > 0 && (
+          <div className="mb-4">
+            <div className="mb-2 text-sm text-slate-400">Welche Teams spielen?</div>
+            <div className="mb-3 flex flex-wrap gap-2">
+              {teams.map((team) => {
+                const on = playingTeams.some((t) => t.id === team.id);
+                return (
+                  <Chip
+                    key={team.id}
+                    active={on}
+                    onClick={() => {
+                      const next = on
+                        ? playingTeams.filter((t) => t.id !== team.id)
+                        : [...playingTeams, { id: team.id, name: team.name }];
+                      setTeamsPlaying(next);
+                    }}
+                  >
+                    {team.name}
+                  </Chip>
+                );
+              })}
+            </div>
+            {playingTeams.length > 0 && (
+              <div className="mb-4 grid gap-3">
+                {teams
+                  .filter((team) => playingTeams.some((t) => t.id === team.id))
+                  .map((team) => (
+                    <div key={team.id} className="rounded-2xl bg-ink-950 p-3">
+                      <div className="font-display text-xl">{team.name}</div>
+                      <div className="mt-2 text-sm text-slate-300">
+                        {(team.players ?? []).length
+                          ? (team.players ?? []).map((p) => p.name).join(" · ")
+                          : "Keine Spieler — in Admin hinzufügen"}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            )}
+          </div>
+        )}
+        <div className="mb-4">
+          {isTeamFormat(config) ? (
+            <>
+              <div className="mb-2 text-sm text-slate-400">Anzahl Teams</div>
+              <div className="flex flex-wrap gap-2">
+                {TEAM_COUNT_OPTIONS.map((count) => (
+                  <Chip key={count} active={playingTeamCount(config) === count} onClick={() => setTeamCount(count)}>
+                    {count}
+                  </Chip>
+                ))}
+              </div>
+            </>
+          ) : (
+            <div className="flex flex-wrap gap-2">
+              {Array.from({ length: 8 }, (_, i) => i + 1).map((count) => (
+                <Chip key={count} active={n === count} onClick={() => setPlayers(count)}>
+                  {count}
+                </Chip>
+              ))}
+            </div>
+          )}
+        </div>
+        {isTeamFormat(config) ? (
+          <div className="grid gap-4 sm:grid-cols-2">
+            {Array.from({ length: playingTeamCount(config) }, (_, side) => {
+              const heading = playingTeams[side]?.name ?? fallbackTeamLabel(side);
+              const slots = [side * 2, side * 2 + 1];
+              return (
+                <div key={side} className="rounded-2xl bg-ink-950 p-3">
+                  <div className="mb-2 flex items-center justify-between gap-2">
+                    <div className="font-display text-xl">{heading}</div>
+                    <Chip
+                      active={teamSideStarts(config.firstThrowerIndex ?? 0, side)}
+                      onClick={() => onChange({ ...config, firstThrowerIndex: side * 2 })}
+                    >
+                      Wirft zuerst
+                    </Chip>
+                  </div>
+                  <div className="grid gap-2">
+                    {slots.map((i) => (
+                      <PlayerSlot
+                        key={i}
+                        index={i}
+                        config={config}
+                        players={players}
+                        registry={registry}
+                        teams={teams}
+                        playingTeams={playingTeams}
+                        onPick={pickPlayer}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="grid gap-2">
+            {players.map((_, i) => (
+              <PlayerSlot
+                key={players[i]?.id || `slot-${i}`}
+                index={i}
+                config={config}
+                players={players}
+                registry={registry}
+                teams={teams}
+                playingTeams={playingTeams}
+                onPick={pickPlayer}
+                onFirst={() => onChange({ ...config, firstThrowerIndex: i })}
+              />
+            ))}
+          </div>
+        )}
+        <form
+          className="mt-4 flex flex-wrap gap-2"
+          noValidate
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setPlayerError(null);
+            try {
+              const result = await createPlayer(newName, apiBase, desktop, origin, newPassNr.trim() || null);
+              if (!result.ok) {
+                setPlayerError(result.error);
+                return;
+              }
+              setRegistry((cur) =>
+                [...cur, { ...result.player, createdAt: result.player.createdAt ?? Date.now() }].sort((a, b) =>
+                  a.name.localeCompare(b.name, "de"),
+                ),
+              );
+              const empty = players.findIndex((p) => !p.id);
+              const nextPlayers = players.map((p, idx) =>
+                idx === (empty >= 0 ? empty : 0) ? { id: result.player.id, name: result.player.name, teamId: result.player.teamId, teamName: result.player.teamName } : p,
+              );
+              onChange({ ...config, players: nextPlayers });
+              setNewName("");
+              setNewPassNr("");
+            } catch {
+              setPlayerError("Spieler konnte nicht angelegt werden.");
+            }
+          }}
+        >
+          <input
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            placeholder="Neuen Spieler anlegen"
+            className="min-h-touch flex-1 rounded-2xl bg-ink-950 px-4"
+            autoComplete="off"
+            required={false}
+          />
+          <input
+            value={newPassNr}
+            onChange={(e) => setNewPassNr(e.target.value)}
+            placeholder="Spielernummer/PassNr (optional)"
+            className="min-h-touch w-44 rounded-2xl bg-ink-950 px-4"
+            autoComplete="off"
+            required={false}
+          />
+          <button type="submit" className="min-h-touch rounded-2xl bg-ink-700 px-4 font-bold" disabled={!newName.trim()}>
+            Anlegen
+          </button>
+        </form>
+        {playerError && <p className="mt-2 text-sm text-crimson">{playerError}</p>}
+        {error && <p className="mt-2 text-sm text-crimson">{error}</p>}
+        {!ready && (
+          <p className="mt-2 text-sm text-slate-400">Bitte für jeden Platz einen Spieler zuweisen.</p>
+        )}
+      </section>
+
+      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
+        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Legs &amp; Sätze</h2>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block">
+            <span className="text-sm text-slate-400">Legs zum Satzgewinn (First to)</span>
+            <input
+              type="number"
+              min={1}
+              max={21}
+              value={config.legsToWinSet}
+              onChange={(e) => onChange({ ...config, legsToWinSet: Number(e.target.value) || 1 })}
+              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
+            />
+          </label>
+          <label className="block">
+            <span className="text-sm text-slate-400">Sätze zum Matchsieg (1 = nur Legs)</span>
+            <input
+              type="number"
+              min={1}
+              max={21}
+              value={config.setsToWin}
+              onChange={(e) => onChange({ ...config, setsToWin: Number(e.target.value) || 1 })}
+              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
+            />
+          </label>
+        </div>
+        <label className="mt-5 flex min-h-touch items-center gap-3 rounded-2xl bg-ink-950 px-4">
+          <input
+            type="checkbox"
+            checked={config.bullUpLastLeg !== false}
+            onChange={(e) => onChange({ ...config, bullUpLastLeg: e.target.checked })}
+          />
+          <span>Letztes Leg ausbullen</span>
+        </label>
+      </section>
+
+      <section className="mb-6 rounded-3xl bg-ink-800 p-5">
+        <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Eingabe</h2>
+        <div className="mb-3 flex flex-wrap gap-2">
+          <Chip
+            active={dartPad}
+            onClick={() => onChange({ ...config, inputSource: "pad" })}
+          >
+            Darteingabe
+          </Chip>
+          <Chip
+            active={!dartPad}
+            onClick={() => onChange({ ...config, inputSource: "autodarts", inputMode: "single" })}
+          >
+            Autodarts
+          </Chip>
+        </div>
+        {dartPad && config.gameType === "x01" && (
+          <div className="mb-3 flex flex-wrap gap-2">
+            <Chip active={config.inputMode === "single"} onClick={() => onChange({ ...config, inputMode: "single" })}>
+              Einzel
+            </Chip>
+            <Chip active={config.inputMode === "total"} onClick={() => onChange({ ...config, inputMode: "total" })}>
+              Gesamteingabe
+            </Chip>
+          </div>
+        )}
+        {!dartPad && (
+          <>
+            <label className="block text-sm text-slate-400">Board Manager URL</label>
+            <input
+              value={config.autodartsUrl}
+              onChange={(e) => {
+                const autodartsUrl = e.target.value;
+                onChange({ ...config, autodartsUrl });
+                void desktop?.saveSettings?.({ autodartsUrl });
+              }}
+              placeholder="http://127.0.0.1:3180"
+              className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4 outline-none ring-amber-glow/40 focus:ring"
+            />
+            <p className="mt-2 text-xs text-slate-500">
+              Autodarts ist optional. Die Desktop-App (Windows / Pi) liest den Board Manager im selben Netz. Darteingabe
+              bleibt immer als Korrektur da.
+            </p>
+          </>
+        )}
+        {dartPad && (
+          <p className="text-xs text-slate-500">
+            {config.gameType === "x01" && config.inputMode === "total"
+              ? "Aufnahme als 3-Dart-Summe eingeben."
+              : "Treffer Dart für Dart. Autodarts kannst du jederzeit dazuwählen."}
+          </p>
+        )}
+      </section>
+
 
       <button
         className="mb-8 min-h-kiosk w-full rounded-3xl bg-amber-glow font-display text-3xl text-ink-950 disabled:opacity-50"

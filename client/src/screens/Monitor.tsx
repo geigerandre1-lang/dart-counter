@@ -3,14 +3,20 @@ import {
   currentLegRound,
   formatDart,
   inGamePlayerName,
+  isTeamFormat,
   monitorBoardLabel,
+  playingTeamCount,
+  sideIndices,
+  sideLabel,
+  sidePlayerNames,
+  winnerLabel,
   type MatchState,
   type MonitorGameSnapshot,
   type PlayerLegState,
 } from "@shared/index";
 import { useEffect, useState } from "react";
 import LivePlayerName from "../components/LivePlayerName";
-import { GAME_LABELS, cricketGameLabel, marksGlyph } from "../lib/labels";
+import { GAME_LABELS, boardNumberLabel, cricketGameLabel, marksGlyph } from "../lib/labels";
 import { discoverServerInfo } from "../lib/statsApi";
 
 type View =
@@ -105,7 +111,8 @@ export default function Monitor() {
 function MatchTile({ game }: { game: MonitorGameSnapshot }) {
   const match = game.match;
   const players = match.config.players ?? [];
-  const duel = players.length === 2;
+  const teamish = isTeamFormat(match.config) && players.length >= 4;
+  const duel = players.length === 2 && !teamish;
   const round = currentLegRound(match);
   const thrower = players[match.currentLeg?.currentPlayerIndex ?? 0];
   const banner = statusBanner(match);
@@ -127,10 +134,14 @@ function MatchTile({ game }: { game: MonitorGameSnapshot }) {
         </p>
       </header>
 
-      <div className={`min-h-0 flex-1 p-2 sm:p-3 ${duel ? "pdc-duel" : "pdc-field"}`}>
-        {players.map((player, index) => (
-          <PlayerPlate key={player.id || index} state={match} index={index} />
-        ))}
+      <div className={`min-h-0 flex-1 p-2 sm:p-3 ${duel && !teamish ? "pdc-duel" : teamish ? "pdc-teams" : "pdc-field"}`}>
+        {teamish
+          ? Array.from({ length: playingTeamCount(match.config) }, (_, side) => (
+              <TeamPlate key={`side-${side}`} state={match} side={side} />
+            ))
+          : players.map((player, index) => (
+              <PlayerPlate key={player.id || index} state={match} index={index} />
+            ))}
       </div>
 
       {banner ? <div className="pdc-banner">{banner}</div> : null}
@@ -138,7 +149,53 @@ function MatchTile({ game }: { game: MonitorGameSnapshot }) {
   );
 }
 
-function PlayerPlate({ state, index }: { state: MatchState; index: number }) {
+function TeamPlate({ state, side }: { state: MatchState; side: number }) {
+  const idxs = sideIndices(side);
+  const league = state.config.teamPlay === "league";
+  const current = state.currentLeg?.currentPlayerIndex ?? -1;
+  const throwing = idxs.includes(current) && state.status === "playing";
+  const showSets = state.config.setsToWin > 1;
+  const lead = idxs[0] ?? 0;
+  const leadLeg = state.currentLeg?.players[lead];
+  if (!leadLeg) return null;
+
+  return (
+    <article className={`pdc-team ${throwing ? "is-throwing" : ""}`}>
+      <div className="pdc-team-head">
+        <div className="min-w-0">
+          <div className="truncate text-[11px] font-bold uppercase tracking-[0.18em] text-[#e1b53a]">
+            {sideLabel(state.config, side)}
+          </div>
+          {league ? (
+            <div className="truncate font-display text-xl leading-none text-white sm:text-2xl">
+              {sidePlayerNames(state.config, side)}
+            </div>
+          ) : null}
+        </div>
+        {throwing ? <span className="pdc-throwing-tag">Wirft</span> : null}
+      </div>
+      {league ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-3 py-2">
+          <p className="pdc-score text-white">{heroValue(state, leadLeg)}</p>
+        </div>
+      ) : (
+        <div className="pdc-team-players">
+          {idxs.map((index) => (
+            <PlayerPlate key={index} state={state} index={index} nested />
+          ))}
+        </div>
+      )}
+      <div className="flex flex-wrap items-end justify-between gap-2 px-3 pb-3">
+        <div className="flex flex-col gap-1.5">
+          {showSets ? <Pips won={state.setsWon[lead] ?? 0} toWin={state.config.setsToWin} label="Satz" /> : null}
+          <Pips won={state.legsWon[lead] ?? 0} toWin={state.config.legsToWinSet} label="Leg" />
+        </div>
+      </div>
+    </article>
+  );
+}
+
+function PlayerPlate({ state, index, nested = false }: { state: MatchState; index: number; nested?: boolean }) {
   const player = state.config.players[index];
   const leg = state.currentLeg?.players[index];
   if (!player || !leg) return null;
@@ -154,32 +211,42 @@ function PlayerPlate({ state, index }: { state: MatchState; index: number }) {
       }`}
     >
       <div className="pdc-namebar">
-        <LivePlayerName
-          player={player}
-          nameClassName={`truncate font-display text-xl leading-none sm:text-2xl lg:text-3xl ${
-            throwing ? "text-ink-950" : "text-white"
-          }`}
-          teamClassName={`truncate text-[10px] font-bold uppercase tracking-[0.22em] sm:text-[11px] ${
-            throwing ? "text-ink-950/70" : "text-[#e1b53a]/85"
-          }`}
-        />
+        {nested ? (
+          <div className={`truncate font-display text-xl leading-none sm:text-2xl ${throwing ? "text-ink-950" : "text-white"}`}>
+            {inGamePlayerName(player.name)}
+          </div>
+        ) : (
+          <LivePlayerName
+            player={player}
+            nameClassName={`truncate font-display text-xl leading-none sm:text-2xl lg:text-3xl ${
+              throwing ? "text-ink-950" : "text-white"
+            }`}
+            teamClassName={`truncate text-[10px] font-bold uppercase tracking-[0.22em] sm:text-[11px] ${
+              throwing ? "text-ink-950/70" : "text-[#e1b53a]/85"
+            }`}
+          />
+        )}
         {throwing ? <span className="pdc-throwing-tag">Wirft</span> : null}
       </div>
 
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center px-3 py-2">
         <p className={`pdc-score ${knocked ? "text-crimson" : "text-white"}`}>{heroValue(state, leg)}</p>
         {state.config.gameType === "shanghai" ? (
-          <p className="mt-1 text-xs font-bold uppercase tracking-[0.22em] text-white/45">Ziel {leg.nextTarget}</p>
+          <p className="mt-1 text-xs font-bold uppercase tracking-[0.22em] text-white/45">Ziel {boardNumberLabel(leg.nextTarget)}</p>
         ) : null}
       </div>
 
       <div className="flex flex-wrap items-end justify-between gap-2 px-3 pb-3">
-        <div className="flex flex-col gap-1.5">
-          {showSets ? (
-            <Pips won={state.setsWon[index] ?? 0} toWin={state.config.setsToWin} label="Satz" />
-          ) : null}
-          <Pips won={state.legsWon[index] ?? 0} toWin={state.config.legsToWinSet} label="Leg" />
-        </div>
+        {!nested ? (
+          <div className="flex flex-col gap-1.5">
+            {showSets ? (
+              <Pips won={state.setsWon[index] ?? 0} toWin={state.config.setsToWin} label="Satz" />
+            ) : null}
+            <Pips won={state.legsWon[index] ?? 0} toWin={state.config.legsToWinSet} label="Leg" />
+          </div>
+        ) : (
+          <div />
+        )}
         {throwing ? (
           <div className="flex gap-1">
             {[0, 1, 2].map((slot) => (
@@ -247,7 +314,7 @@ function heroValue(state: MatchState, leg: PlayerLegState): string {
   }
   if (game === "clock") {
     if (leg.clockFinished) return "Fertig";
-    return leg.nextTarget === 25 ? "Bull" : String(leg.nextTarget);
+    return boardNumberLabel(leg.nextTarget);
   }
   return String(leg.shanghaiScore);
 }
@@ -260,7 +327,7 @@ function gameCaption(state: MatchState): string {
 
 function statusBanner(match: MatchState): string | null {
   if (match.status === "playing") return null;
-  const name = match.lastWinnerIndex != null ? match.config.players[match.lastWinnerIndex]?.name : "";
+  const name = match.lastWinnerIndex != null ? winnerLabel(match.config, match.lastWinnerIndex) : "";
   if (match.status === "bullUp") return "Ausbullen";
   if (match.status === "setOver") return name ? `Satz gewonnen — ${name}` : "Satz gewonnen";
   if (match.status === "legOver") return name ? `Leg gewonnen — ${name}` : "Leg gewonnen";

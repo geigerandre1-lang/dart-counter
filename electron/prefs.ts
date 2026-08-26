@@ -12,6 +12,8 @@ export interface DesktopPrefs {
   remoteUrl?: string;
   /** Hosted-server admin password for auto createRoom. */
   adminPassword?: string;
+  /** Optional GitHub PAT (repo read) for private Release assets. */
+  githubToken?: string;
   lastMode?: "offline" | "online";
   /** @deprecated keyed map in onlineResumes — kept to migrate one-board installs */
   onlineResume?: OnlineResume | null;
@@ -98,6 +100,14 @@ export function configuredAutodartsUrl(prefs = loadPrefs()): string {
 
 export function isOnlineConfigured(prefs = loadPrefs()): boolean {
   return configuredRemoteUrl(prefs).length > 0;
+}
+
+export function configuredGithubToken(prefs = loadPrefs()): string {
+  const stored = (prefs.githubToken ?? "").trim();
+  if (stored) return stored;
+  return String(process.env.STEELDART_GITHUB_TOKEN ?? "")
+    .replace(/^\uFEFF/, "")
+    .trim();
 }
 
 export function configuredAdminPassword(prefs = loadPrefs()): string {

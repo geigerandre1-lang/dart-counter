@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Steeldart Dart-Counter
-Comment=Lokales Steeldart-Zählspiel (Kiosk)
+Comment=Lokales Steeldart-Zählspiel
 # Pfad anpassen. Nach electron-builder z. B.:
 # Exec=/home/pi/dart-counter/release/linux-arm64-unpacked/steeldart-counter
 Exec=/home/pi/dart-counter/packaging/start-desktop.sh

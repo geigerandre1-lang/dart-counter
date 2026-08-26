@@ -1,4 +1,4 @@
-import { AVERAGE_RULE_DE, computeMatchAnalysis, type MatchState } from "@shared/index";
+import { AVERAGE_RULE_DE, computeMatchAnalysis, winnerLabel, type MatchState } from "@shared/index";
 import LivePlayerName from "./LivePlayerName";
 import StatGrid from "./StatGrid";
 
@@ -53,7 +53,8 @@ export default function Overlay({
     );
   }
 
-  const name = match.lastWinnerIndex != null ? match.config.players[match.lastWinnerIndex]?.name : "";
+  const name =
+    match.lastWinnerIndex != null ? winnerLabel(match.config, match.lastWinnerIndex) : "";
   const title =
     match.status === "matchOver"
       ? "Match gewonnen"

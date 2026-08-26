@@ -21,6 +21,7 @@ export type {
   Player,
   PlayerLegState,
   ShanghaiOptions,
+  TeamPlayMode,
   Visit,
   X01Options,
 } from "./types.js";
@@ -57,6 +58,7 @@ export {
   currentLegRound,
   currentVisitTotal,
   DEFAULT_PLAYERS,
+  defaultMatchLength,
   hintForState,
   hydrateMatch,
   isBullUpDecidingLeg,
@@ -64,6 +66,23 @@ export {
   normalizeConfig,
   remainingPreview,
 } from "./engine/match.js";
+export {
+  TEAM_COUNT_OPTIONS,
+  defaultTeamFirstThrower,
+  fallbackTeamLabel,
+  isCheckoutFrozen,
+  isTeamFormat,
+  playingTeamCount,
+  sideIndices,
+  sideLabel,
+  sideOf,
+  sidePlayerNames,
+  supportsTeamPlay,
+  teamClosedNumber,
+  teamSlotCount,
+  teammateIndices,
+  winnerLabel,
+} from "./engine/teamPlay.js";
 export type {
   DeployMode,
   MonitorGameSnapshot,
@@ -76,6 +95,16 @@ export type {
 } from "./protocol.js";
 export { isLiveMonitorMatch, LIVE_MONITOR_STATUSES, monitorBoardLabel, STEELDART_APP } from "./protocol.js";
 export { APP_VERSION } from "./version.js";
+export {
+  GITHUB_OWNER,
+  GITHUB_REPO,
+  compareVersions,
+  detectUpdatePlatform,
+  isNewerVersion,
+  parseReleaseVersion,
+  pickReleaseAsset,
+} from "./update.js";
+export type { UpdatePhase, UpdatePlatform, UpdateReleaseInfo, UpdateStatus } from "./update.js";
 export {
   apiOriginFromPage,
   isMonitorPath,

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { IMPOSSIBLE_HIGH_TOTALS, isPossibleVisitTotal } from "./darts.js";
-import { applyAction, createDefaultConfig, createMatch, currentLegRound, normalizeConfig } from "./engine/match.js";
+import { applyAction, createDefaultConfig, createMatch, currentLegRound, defaultMatchLength, normalizeConfig } from "./engine/match.js";
+import { isCheckoutFrozen, nextThrowerIndex, throwOrder } from "./engine/teamPlay.js";
 import type { ClientAction, DartThrow, MatchConfig, MatchState } from "./types.js";
 
 function cfg(partial: Partial<MatchConfig> = {}): MatchConfig {
@@ -328,6 +329,10 @@ describe("elimination", () => {
       ...rest,
     });
 
+  it("defaults the target to 301", () => {
+    expect(createDefaultConfig().elimination.target).toBe(301);
+  });
+
   it("scores up from 0", () => {
     const state = throwDart(createMatch(elim()), "p1", { segment: 20, multiplier: 3 });
     expect(state.currentLeg.players[0]?.remaining).toBe(60);
@@ -443,7 +448,7 @@ describe("elimination", () => {
       inputMode: "total",
       elimination: { lives: 3 },
     } as unknown as MatchConfig);
-    expect(normalized.elimination.target).toBe(501);
+    expect(normalized.elimination.target).toBe(301);
     expect(normalized.elimination.extreme).toBe(false);
     expect(normalized.elimination.inMode).toBe("straight");
     expect(normalized.inputMode).toBe("single");
@@ -512,6 +517,121 @@ describe("shanghai", () => {
     expect(result.ok).toBe(false);
     if (result.ok) return;
     expect(result.error).toMatch(/Gesamteingabe/);
+  });
+
+  it("after 20 the next number is Bull, not 21", () => {
+    let state = createMatch(cfg({ gameType: "shanghai" }));
+    state.currentLeg.players[0]!.nextTarget = 20;
+    state = throwDart(state, "p1", { segment: 20, multiplier: 1 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(25);
+    expect(state.currentLeg.players[0]?.shanghaiScore).toBe(20);
+    state = throwDart(state, "p1", { segment: 25, multiplier: 1 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(25);
+    expect(state.currentLeg.players[0]?.shanghaiScore).toBe(45);
+  });
+
+  it("treats a stale 21 as Bull", () => {
+    let state = createMatch(cfg({ gameType: "shanghai" }));
+    state.currentLeg.players[0]!.nextTarget = 21;
+    state = throwDart(state, "p1", { segment: 25, multiplier: 2 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(25);
+    expect(state.currentLeg.players[0]?.shanghaiScore).toBe(50);
+  });
+
+  it("T19+D20+SBull in one visit wins immediately", () => {
+    let state = createMatch(cfg({ gameType: "shanghai", legsToWinSet: 1, setsToWin: 1 }));
+    state.currentLeg.players[0]!.nextTarget = 19;
+    state = throwDart(state, "p1", { segment: 19, multiplier: 3 });
+    state = throwDart(state, "p1", { segment: 20, multiplier: 2 });
+    const result = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "p1",
+      dart: { segment: 25, multiplier: 1 },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.status).toBe("matchOver");
+    expect(result.state.currentLeg.visits.at(-1)?.shanghai).toBe(true);
+  });
+});
+
+describe("around the clock", () => {
+  it("single advances one number", () => {
+    const state = throwDart(createMatch(cfg({ gameType: "clock" })), "p1", {
+      segment: 1,
+      multiplier: 1,
+    });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(2);
+  });
+
+  it("double skips the next number", () => {
+    const state = throwDart(createMatch(cfg({ gameType: "clock" })), "p1", {
+      segment: 1,
+      multiplier: 2,
+    });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(3);
+  });
+
+  it("triple skips the next two numbers", () => {
+    const state = throwDart(createMatch(cfg({ gameType: "clock" })), "p1", {
+      segment: 1,
+      multiplier: 3,
+    });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(4);
+  });
+
+  it("after a skip the new target can be hit in the same visit", () => {
+    const state = throwVisit(createMatch(cfg({ gameType: "clock" })), "p1", [
+      { segment: 1, multiplier: 2 },
+      { segment: 3, multiplier: 1 },
+    ]);
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(4);
+  });
+
+  it("double 19 skips 20 and lands on Bull", () => {
+    let state = createMatch(cfg({ gameType: "clock" }));
+    state.currentLeg.players[0]!.nextTarget = 19;
+    state = throwDart(state, "p1", { segment: 19, multiplier: 2 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(25);
+    expect(state.currentLeg.players[0]?.clockFinished).toBe(false);
+  });
+
+  it("triple 19 or double 20 finishes without Bull", () => {
+    let triple = createMatch(cfg({ gameType: "clock", legsToWinSet: 1, setsToWin: 1 }));
+    triple.currentLeg.players[0]!.nextTarget = 19;
+    triple = throwDart(triple, "p1", { segment: 19, multiplier: 3 });
+    expect(triple.status).toBe("matchOver");
+    expect(triple.lastWinnerIndex).toBe(0);
+
+    let dbl = createMatch(cfg({ gameType: "clock", legsToWinSet: 1, setsToWin: 1 }));
+    dbl.currentLeg.players[0]!.nextTarget = 20;
+    dbl = throwDart(dbl, "p1", { segment: 20, multiplier: 2 });
+    expect(dbl.status).toBe("matchOver");
+    expect(dbl.lastWinnerIndex).toBe(0);
+  });
+
+  it("hitting Bull still finishes", () => {
+    let state = createMatch(cfg({ gameType: "clock", legsToWinSet: 1, setsToWin: 1 }));
+    state.currentLeg.players[0]!.nextTarget = 25;
+    state = throwDart(state, "p1", { segment: 25, multiplier: 1 });
+    expect(state.status).toBe("matchOver");
+    expect(state.lastWinnerIndex).toBe(0);
+  });
+
+  it("double-only mode ignores singles but still skips on a valid double", () => {
+    let state = createMatch(cfg({ gameType: "clock", clock: { requireMode: "double" } }));
+    state = throwDart(state, "p1", { segment: 1, multiplier: 1 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(1);
+    state = throwDart(state, "p1", { segment: 1, multiplier: 2 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(3);
+  });
+
+  it("wrong number or miss does not advance", () => {
+    let state = createMatch(cfg({ gameType: "clock" }));
+    state = throwDart(state, "p1", { segment: 20, multiplier: 3 });
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(1);
+    state = throwDart(state, "p1", MISS);
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(1);
   });
 });
 
@@ -610,6 +730,15 @@ describe("default starter and ausbullen", () => {
     const state = createMatch(config);
     expect(state.currentLeg.firstThrowerIndex).toBe(1);
     expect(state.currentLeg.currentPlayerIndex).toBe(1);
+  });
+
+  it("uses first-to 3 for x01 and first-to 1 for other games", () => {
+    expect(createDefaultConfig().legsToWinSet).toBe(3);
+    expect(createDefaultConfig().setsToWin).toBe(1);
+    expect(defaultMatchLength("x01")).toEqual({ legsToWinSet: 3, setsToWin: 1 });
+    for (const game of ["cricket", "elimination", "clock", "shanghai"] as const) {
+      expect(defaultMatchLength(game)).toEqual({ legsToWinSet: 1, setsToWin: 1 });
+    }
   });
 
   it("pauses for ausbullen before the deciding last leg", () => {
@@ -810,6 +939,312 @@ describe("default starter and ausbullen", () => {
     expect(blocked.ok).toBe(false);
     if (blocked.ok) return;
     expect(blocked.error).toBe("Kein Ausbullen in diesem Leg.");
+  });
+});
+
+function teamCfg(play: "league" | "team", extra: Partial<MatchConfig> = {}): MatchConfig {
+  return cfg({
+    teamPlay: play,
+    firstThrowerIndex: 0,
+    players: [
+      { id: "a1", name: "A1" },
+      { id: "a2", name: "A2" },
+      { id: "b1", name: "B1" },
+      { id: "b2", name: "B2" },
+    ],
+    ...extra,
+  });
+}
+
+describe("league team play", () => {
+  it("shares x01 remaining with the partner and rotates A1 → B1", () => {
+    let state = createMatch(
+      teamCfg("league", { x01: { startScore: 501, inMode: "straight", outMode: "double" } }),
+    );
+    expect(state.config.players).toHaveLength(4);
+    expect(state.currentLeg.currentPlayerIndex).toBe(0);
+    state = throwVisit(state, "a1", [
+      { segment: 20, multiplier: 3 },
+      MISS,
+      MISS,
+    ]);
+    expect(state.currentLeg.players[0]?.remaining).toBe(441);
+    expect(state.currentLeg.players[1]?.remaining).toBe(441);
+    expect(state.currentLeg.currentPlayerIndex).toBe(2);
+  });
+
+  it("rotates B1 → A1 → B2 → A2 when team 2 starts", () => {
+    let state = createMatch(teamCfg("league", { firstThrowerIndex: 2 }));
+    expect(state.currentLeg.currentPlayerIndex).toBe(2);
+    state = missVisit(state, "b1");
+    expect(state.currentLeg.currentPlayerIndex).toBe(0);
+    state = missVisit(state, "a1");
+    expect(state.currentLeg.currentPlayerIndex).toBe(3);
+    state = missVisit(state, "b2");
+    expect(state.currentLeg.currentPlayerIndex).toBe(1);
+    state = missVisit(state, "a2");
+    expect(state.currentLeg.currentPlayerIndex).toBe(2);
+  });
+
+  it("hands the next leg to the other team's first player", () => {
+    const state = createMatch(
+      teamCfg("league", {
+        x01: { startScore: 40, inMode: "straight", outMode: "double" },
+        legsToWinSet: 2,
+        setsToWin: 1,
+      }),
+    );
+    const won = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "a1",
+      dart: { segment: 20, multiplier: 2 },
+    });
+    expect(won.ok).toBe(true);
+    if (!won.ok) return;
+    const next = applyAction(won.state, { type: "ACKNOWLEDGE" });
+    expect(next.ok).toBe(true);
+    if (!next.ok) return;
+    expect(next.state.currentLeg.firstThrowerIndex).toBe(2);
+    expect(next.state.currentLeg.currentPlayerIndex).toBe(2);
+  });
+
+  it("wins the leg for both teammates on a shared checkout", () => {
+    const state = createMatch(
+      teamCfg("league", {
+        x01: { startScore: 40, inMode: "straight", outMode: "double" },
+        legsToWinSet: 1,
+        setsToWin: 1,
+      }),
+    );
+    const result = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "a1",
+      dart: { segment: 20, multiplier: 2 },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.status).toBe("matchOver");
+    expect(result.state.legsWon[0]).toBe(1);
+    expect(result.state.legsWon[1]).toBe(1);
+    expect(result.state.legsWon[2]).toBe(0);
+    expect(result.state.lastEvent).toMatch(/Team 1/);
+  });
+});
+
+function setRemainings(state: MatchState, values: number[]) {
+  values.forEach((remaining, i) => {
+    state.currentLeg.players[i]!.remaining = remaining;
+  });
+}
+
+describe("team mode x01 freeze", () => {
+  it("locks only the player whose partner exceeds every opposing team (3 teams)", () => {
+    const state = createMatch(
+      teamCfg("team", {
+        players: ["A1", "A2", "B1", "B2", "C1", "C2"].map((name) => ({ id: name.toLowerCase(), name })),
+      }),
+    );
+    setRemainings(state, [10, 20, 35, 10, 55, 20]);
+    expect(isCheckoutFrozen(state.currentLeg, 0)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 1)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 2)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 3)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 4)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 5)).toBe(true);
+  });
+
+  it("locks only the player whose partner exceeds the other team (2 teams)", () => {
+    const state = createMatch(teamCfg("team"));
+    setRemainings(state, [10, 20, 35, 10]);
+    expect(isCheckoutFrozen(state.currentLeg, 0)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 1)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 2)).toBe(false);
+    expect(isCheckoutFrozen(state.currentLeg, 3)).toBe(true);
+  });
+
+  it("busts a frozen checkout", () => {
+    const state = createMatch(
+      teamCfg("team", {
+        x01: { startScore: 40, inMode: "straight", outMode: "double" },
+        firstThrowerIndex: 3,
+      }),
+    );
+    setRemainings(state, [10, 20, 35, 10]);
+    const result = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "b2",
+      dart: { segment: 5, multiplier: 2 },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.status).toBe("playing");
+    expect(result.state.currentLeg.players[3]?.remaining).toBe(10);
+    expect(result.state.currentLeg.visits.at(-1)?.bust).toBe(true);
+    expect(result.state.lastEvent).toMatch(/Ausmachen gesperrt/);
+  });
+
+  it("allows checkout when the partner is not ahead of every opposing team", () => {
+    const state = createMatch(
+      teamCfg("team", {
+        x01: { startScore: 40, inMode: "straight", outMode: "double" },
+        firstThrowerIndex: 2,
+        legsToWinSet: 1,
+        setsToWin: 1,
+      }),
+    );
+    setRemainings(state, [10, 20, 10, 10]);
+    const result = applyAction(state, {
+      type: "THROW_DART",
+      playerId: "b1",
+      dart: { segment: 5, multiplier: 2 },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.state.status).toBe("matchOver");
+    expect(result.state.currentLeg.players[2]?.remaining).toBe(0);
+  });
+});
+
+describe("team mode cricket", () => {
+  it("does not score extras until both teammates have closed the number", () => {
+    let state = createMatch(
+      teamCfg("team", {
+        gameType: "cricket",
+        cricket: { numbers: [20], includeBull: false, scoring: "normal" },
+      }),
+    );
+    state = throwDart(state, "a1", { segment: 20, multiplier: 3 });
+    expect(state.currentLeg.players[0]?.marks["20"]).toBe(3);
+    expect(state.currentLeg.players[0]?.cricketScore).toBe(0);
+    state = throwDart(state, "a1", { segment: 20, multiplier: 1 });
+    expect(state.currentLeg.players[0]?.cricketScore).toBe(0);
+  });
+
+  it("scores extras after the partner has also closed the number", () => {
+    let state = createMatch(
+      teamCfg("team", {
+        gameType: "cricket",
+        cricket: { numbers: [20, 19], includeBull: false, scoring: "normal" },
+      }),
+    );
+    state = throwVisit(state, "a1", [
+      { segment: 20, multiplier: 3 },
+      MISS,
+      MISS,
+    ]);
+    expect(state.currentLeg.currentPlayerIndex).toBe(2);
+    state = missVisit(state, "b1");
+    expect(state.currentLeg.currentPlayerIndex).toBe(1);
+    state = throwDart(state, "a2", { segment: 20, multiplier: 3 });
+    expect(state.currentLeg.players[1]?.marks["20"]).toBe(3);
+    expect(state.currentLeg.players[1]?.cricketScore).toBe(0);
+    state = throwDart(state, "a2", { segment: 20, multiplier: 1 });
+    expect(state.currentLeg.players[1]?.cricketScore).toBe(20);
+  });
+
+  it("wins only when both teammates have closed every number", () => {
+    let state = createMatch(
+      teamCfg("team", {
+        gameType: "cricket",
+        cricket: { numbers: [20], includeBull: false, scoring: "noScore" },
+        legsToWinSet: 1,
+        setsToWin: 1,
+      }),
+    );
+    state = throwDart(state, "a1", { segment: 20, multiplier: 3 });
+    expect(state.status).toBe("playing");
+    state = throwVisit(state, "a1", [MISS, MISS]);
+    state = missVisit(state, "b1");
+    state = throwDart(state, "a2", { segment: 20, multiplier: 3 });
+    expect(state.status).toBe("matchOver");
+  });
+});
+
+describe("normalize team play", () => {
+  it("pads league matches to four players without inventing placeholders", () => {
+    const league = normalizeConfig(
+      cfg({
+        teamPlay: "league",
+        players: [
+          { id: "a1", name: "A1" },
+          { id: "a2", name: "A2" },
+        ],
+      }),
+    );
+    expect(league.teamPlay).toBe("league");
+    expect(league.players).toHaveLength(4);
+    expect(league.players.slice(2)).toEqual([
+      { id: "", name: "", teamId: null, teamName: null },
+      { id: "", name: "", teamId: null, teamName: null },
+    ]);
+
+    const elim = normalizeConfig(
+      cfg({
+        gameType: "elimination",
+        teamPlay: "league",
+      }),
+    );
+    expect(elim.teamPlay).toBe("solo");
+  });
+
+  it("keeps more than two selected roster teams", () => {
+    const normalized = normalizeConfig(
+      cfg({
+        teams: [
+          { id: "t1", name: "Alpha" },
+          { id: "t2", name: "Beta" },
+          { id: "t3", name: "Gamma" },
+        ],
+      }),
+    );
+    expect(normalized.teams.map((t) => t.id)).toEqual(["t1", "t2", "t3"]);
+  });
+});
+
+describe("team throw order", () => {
+  it("interleaves two teams from the starting side", () => {
+    const aStarts = teamCfg("team", { firstThrowerIndex: 0 });
+    expect(throwOrder(aStarts)).toEqual([0, 2, 1, 3]);
+    const bStarts = teamCfg("team", { firstThrowerIndex: 2 });
+    expect(throwOrder(bStarts, 2)).toEqual([2, 0, 3, 1]);
+  });
+
+  it("interleaves three teams slot by slot", () => {
+    const players = ["A1", "A2", "B1", "B2", "C1", "C2"].map((name) => ({
+      id: name.toLowerCase(),
+      name,
+    }));
+    const config = {
+      ...createDefaultConfig(),
+      teamPlay: "league" as const,
+      firstThrowerIndex: 0,
+      players,
+    };
+    expect(throwOrder(config, 0)).toEqual([0, 2, 4, 1, 3, 5]);
+    expect(throwOrder(config, 2)).toEqual([2, 4, 0, 3, 5, 1]);
+    const none = [false, false, false, false, false, false];
+    expect(nextThrowerIndex(config, 0, none, 0)).toBe(2);
+    expect(nextThrowerIndex(config, 4, none, 0)).toBe(1);
+    expect(nextThrowerIndex(config, 5, none, 0)).toBe(0);
+    expect(nextThrowerIndex(config, 2, none, 2)).toBe(4);
+    expect(nextThrowerIndex(config, 0, none, 2)).toBe(3);
+  });
+
+  it("keeps six players for three teams", () => {
+    const normalized = normalizeConfig(
+      teamCfg("league", {
+        players: ["A1", "A2", "B1", "B2", "C1", "C2"].map((name) => ({ id: name.toLowerCase(), name })),
+      }),
+    );
+    expect(normalized.players).toHaveLength(6);
+    let state = createMatch({ ...normalized, firstThrowerIndex: 0 });
+    expect(state.currentLeg.currentPlayerIndex).toBe(0);
+    state = missVisit(state, "a1");
+    expect(state.currentLeg.currentPlayerIndex).toBe(2);
+    state = missVisit(state, "b1");
+    expect(state.currentLeg.currentPlayerIndex).toBe(4);
+    state = missVisit(state, "c1");
+    expect(state.currentLeg.currentPlayerIndex).toBe(1);
   });
 });
 

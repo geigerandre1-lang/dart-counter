@@ -13,7 +13,7 @@ Beim Start wählst du den Modus:
 | **Offline** | Nur sichtbar, wenn keine Webserver-URL gesetzt ist **oder** der Online-Server nicht erreichbar ist. Zusätzlich unten rechts (unter Admin) ein dezenter **Offline**-Link mit Bestätigung, falls der Server erreichbar ist. Die App startet dann einen lokalen Server. Handys öffnen die LAN-IP oder scannen den **QR-Code**. Alle landen im **einen** lokalen Spiel, ohne Raum-ID. Schließen speichert den Stand 2 Stunden; LAN-Beitritt geht nur bei laufender App. |
 | **Online** | Kein lokaler Spielserver. Verbindung zum Node-Webserver. **Jede Anlage bekommt einen eigenen Raum.** Raum bleibt 2h nach letzter Aktion (auch ohne Desktop). Dieselbe Anlage innerhalb von 2 Stunden: gleicher Raum; sonst neuer Code. Die Website `/` tritt nicht von allein bei. |
 
-Unter Windows: maximiertes App-Fenster, F11 Vollbild, Escape beendet Vollbild. Auf dem Pi (Linux): Kiosk/Vollbild.
+Unter Windows und Raspberry Pi: maximiertes App-Fenster, F11 Vollbild, Escape beendet Vollbild. Kiosk (rahmenlos, immer Vollbild) nur mit `STEELDART_KIOSK=1`.
 
 Entwicklung aus dem Quellcode:
 
@@ -31,7 +31,7 @@ npm run desktop
 - **`v1.1.0`** (Versionsnummer aus `package.json`) — bleibt stehen, mit Release-Notes aus `CHANGELOG.md`
 - **`latest`** — dieselben Dateien, Titel `v1.1.0 (aktuell)`, für den gewohnten Download-Link
 
-Die Dateinamen enthalten die Version, z. B. `steeldart-counter-1.1.0-win-x64.exe`. In der App steht die Nummer auf dem Startbildschirm und im Admin.
+Die Dateinamen enthalten die Version, z. B. `steeldart-counter-1.1.0-win-x64.exe`. In der App steht die Nummer auf dem Startbildschirm und im Admin. Die Desktop-App prüft GitHub Releases im Hintergrund und bietet **Aktualisieren** an (Windows: neue Exe neben der aktuellen; Pi: Programmordner tauschen, `~/.config` bleibt). Für das private Repo ein GitHub-Token (classic PAT, Recht `repo`) unter Admin speichern.
 
 Neues Release: Version in `package.json` hochzählen, Abschnitt in `CHANGELOG.md` anlegen, dann auf `master` pushen.
 
@@ -81,6 +81,25 @@ chmod +x steeldart-counter start.sh
 64-Bit analog mit `linux-arm64` / `linux-arm64-unpacked`. `.tar.gz` analog: `tar -xzf steeldart-counter-*-linux-armv7l.tar.gz`.
 
 Die Datei `steeldart-counter` *ist* die App.
+
+### Raspberry Pi — Update
+
+Einstellungen (Server-URL, Passwort, Autodarts, Scheibenname), Offline-Spielstand und lokale Statistik liegen unter `~/.config/` und **bleiben** beim Tausch des Programmordners erhalten. Desktop-Icon und Autostart ebenfalls.
+
+In der App: **Auf Updates prüfen** / **Aktualisieren** (Admin, Startbildschirm, Match-Menü). Alternativ weiterhin per Skript:
+
+Einmalig `packaging/update.sh` auf den Pi kopieren (z. B. nach `~/update-steeldart-counter.sh`). Ab dem nächsten Release liegt `update.sh` auch in der Zip.
+
+Neue Zip nach `~/Downloads` legen, App beenden, dann:
+
+```bash
+chmod +x ~/update-steeldart-counter.sh
+~/update-steeldart-counter.sh
+```
+
+Oder: `~/update-steeldart-counter.sh /pfad/zur/steeldart-counter-*-linux-arm64.zip`. Mit `--start` startet die App danach (nur wenn `DISPLAY` gesetzt ist, z. B. am Pi-Desktop).
+
+Das Skript erkennt 64-Bit (`linux-arm64`) vs. 32-Bit (`linux-armv7l`), stoppt die laufende App, ersetzt `~/steeldart-counter` und legt eine Kopie nach `~/update-steeldart-counter.sh`.
 
 ### Auf dem Pi selbst bauen
 
@@ -282,7 +301,7 @@ npm test
 - **x01** — 301/501/701/901; Straight/Double In; Straight/Double/Master Out
 - **Cricket** — 15–20 + Bull, eigene oder zufällige Zahlen
 - **Elimination** — Leben; Score halten oder übertreffen
-- **Around the Clock** — 1→20→Bull
-- **Shanghai** — Runden 1–N; Shanghai kann sofort gewinnen
+- **Around the Clock** — 1→20→Bull; Doppel überspringt eine Zahl, Triple zwei
+- **Shanghai** — 1→20→Bull; Shanghai (S+D+T) kann sofort gewinnen
 
 Eingabe: **Einzeleingabe** oder **Gesamteingabe** (0–180).

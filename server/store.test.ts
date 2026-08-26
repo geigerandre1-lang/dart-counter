@@ -55,6 +55,74 @@ describe("player registry", () => {
   });
 });
 
+describe("bind match players", () => {
+  it("creates missing placeholders when no roster teams are selected", async () => {
+    const store = await tempStore();
+    const seeded = store.listPlayers();
+    const result = store.bindMatchPlayers({
+      ...createDefaultConfig(),
+      teamPlay: "team",
+      teams: [],
+      players: [
+        { id: seeded[0]!.id, name: seeded[0]!.name },
+        { id: seeded[1]!.id, name: seeded[1]!.name },
+        { id: "", name: "" },
+        { id: "", name: "" },
+        { id: "", name: "" },
+        { id: "", name: "" },
+        { id: "", name: "" },
+        { id: "", name: "" },
+      ],
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.players.map((p) => p.name)).toEqual([
+      "Spieler 1",
+      "Spieler 2",
+      "Spieler 3",
+      "Spieler 4",
+      "Spieler 5",
+      "Spieler 6",
+      "Spieler 7",
+      "Spieler 8",
+    ]);
+    expect(store.listPlayers().map((p) => p.name).sort()).toEqual([
+      "Spieler 1",
+      "Spieler 2",
+      "Spieler 3",
+      "Spieler 4",
+      "Spieler 5",
+      "Spieler 6",
+      "Spieler 7",
+      "Spieler 8",
+    ]);
+    store.close();
+  });
+
+  it("rejects empty slots when roster teams are selected", async () => {
+    const store = await tempStore();
+    const team = store.createTeam("Alpha");
+    expect(team.ok).toBe(true);
+    if (!team.ok) return;
+    const seeded = store.listPlayers();
+    const result = store.bindMatchPlayers({
+      ...createDefaultConfig(),
+      teamPlay: "team",
+      teams: [{ id: team.team.id, name: team.team.name }],
+      players: [
+        { id: seeded[0]!.id, name: seeded[0]!.name },
+        { id: seeded[1]!.id, name: seeded[1]!.name },
+        { id: "", name: "" },
+        { id: "", name: "" },
+      ],
+    });
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toBe("Bitte für jeden Platz einen Spieler zuweisen.");
+    store.close();
+  });
+});
+
 describe("match analysis", () => {
   it("counts a 180 and inserts a match analysis row", async () => {
     const store = await tempStore();

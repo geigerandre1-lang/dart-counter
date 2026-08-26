@@ -20,9 +20,19 @@ import {
   statsDbPath,
   configuredAdminPassword,
   configuredAutodartsUrl,
+  configuredGithubToken,
 } from "./prefs.js";
 import { APP_VERSION } from "../shared/index.js";
 import { autodartsStateUrl } from "../shared/autodarts.js";
+import {
+  applyUpdate,
+  attachUpdateWindow,
+  checkForUpdates,
+  currentUpdateStatus,
+  downloadUpdate,
+  listUpdates,
+  startBackgroundUpdateCheck,
+} from "./update.js";
 
 export interface DesktopSession {
   mode: "offline" | "online";
@@ -40,9 +50,7 @@ let localStore: StatsStore | null = null;
 let issuedAdminToken: string | null = null;
 
 function isKioskPreferred(): boolean {
-  if (process.env.STEELDART_KIOSK === "0") return false;
-  if (process.env.STEELDART_KIOSK === "1") return true;
-  return process.platform === "linux";
+  return process.env.STEELDART_KIOSK === "1";
 }
 
 function clientIndex(): string {
@@ -87,6 +95,8 @@ function desktopState() {
     adminPassword: configuredAdminPassword(prefs) || "",
     adminToken: issuedAdminToken && adminTokenValid(issuedAdminToken) ? issuedAdminToken : null,
     autodartsUrl: configuredAutodartsUrl(prefs),
+    githubTokenSet: Boolean(configuredGithubToken(prefs)),
+    appVersion: APP_VERSION,
   };
 }
 
@@ -422,6 +432,7 @@ function registerIpc(): void {
         resetBoard?: boolean;
         adminPassword?: string;
         autodartsUrl?: string;
+        githubToken?: string;
       },
     ) => {
     const remoteUrl = typeof patch?.remoteUrl === "string" ? patch.remoteUrl.trim() : configuredRemoteUrl();
@@ -447,6 +458,8 @@ function registerIpc(): void {
           : prev.adminPassword,
       autodartsUrl:
         typeof patch?.autodartsUrl === "string" ? patch.autodartsUrl.trim() || prev.autodartsUrl : prev.autodartsUrl,
+      githubToken:
+        typeof patch?.githubToken === "string" ? patch.githubToken.trim() || prev.githubToken : prev.githubToken,
     });
     if (!remoteUrl && session?.mode === "online") {
       await disconnectSession();
@@ -591,6 +604,14 @@ function registerIpc(): void {
     }
     return { format: "json" as const, data: store.exportData() };
   });
+
+  ipcMain.handle("desktop:updateCheck", () => checkForUpdates());
+  ipcMain.handle("desktop:updateList", () => listUpdates());
+  ipcMain.handle("desktop:updateDownload", (_evt, version?: string) =>
+    downloadUpdate(typeof version === "string" ? version : undefined),
+  );
+  ipcMain.handle("desktop:updateApply", () => applyUpdate());
+  ipcMain.handle("desktop:updateGetStatus", () => currentUpdateStatus());
 }
 
 const gotLock = app.requestSingleInstanceLock();
@@ -636,6 +657,10 @@ if (!gotLock) {
         await startOffline({ resume: Boolean(freshOfflineSave()) });
       }
       mainWindow = createWindow();
+      attachUpdateWindow(mainWindow);
+      setTimeout(() => {
+        void startBackgroundUpdateCheck();
+      }, 2500);
     } catch (err) {
       console.error(err);
       app.exit(1);

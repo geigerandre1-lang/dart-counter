@@ -27,6 +27,7 @@ contextBridge.exposeInMainWorld("steeldartDesktop", {
     resetBoard?: boolean;
     adminPassword?: string;
     autodartsUrl?: string;
+    githubToken?: string;
   }) => ipcRenderer.invoke("desktop:saveSettings", patch),
   autodartsState: (url?: string) => ipcRenderer.invoke("desktop:autodartsState", url),
   listPlayers: () => ipcRenderer.invoke("desktop:listPlayers"),
@@ -51,4 +52,16 @@ contextBridge.exposeInMainWorld("steeldartDesktop", {
   deletePlayer: (playerId: string) => ipcRenderer.invoke("desktop:deletePlayer", playerId),
   resetStats: (playerId?: string) => ipcRenderer.invoke("desktop:resetStats", playerId),
   exportStats: (format?: string) => ipcRenderer.invoke("desktop:exportStats", format),
+  checkUpdates: () => ipcRenderer.invoke("desktop:updateCheck"),
+  listUpdates: () => ipcRenderer.invoke("desktop:updateList"),
+  downloadUpdate: (version?: string) => ipcRenderer.invoke("desktop:updateDownload", version),
+  applyUpdate: () => ipcRenderer.invoke("desktop:updateApply"),
+  getUpdateStatus: () => ipcRenderer.invoke("desktop:updateGetStatus"),
+  onUpdateStatus: (callback: (status: unknown) => void) => {
+    const listener = (_event: unknown, status: unknown) => callback(status);
+    ipcRenderer.on("desktop:updateStatus", listener);
+    return () => {
+      ipcRenderer.removeListener("desktop:updateStatus", listener);
+    };
+  },
 });

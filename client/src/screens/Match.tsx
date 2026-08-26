@@ -4,6 +4,10 @@ import {
   formatDart,
   hintForState,
   isBullUpDecidingLeg,
+  isCheckoutFrozen,
+  isTeamFormat,
+  sideLabel,
+  sideOf,
   type ClientAction,
   type MatchState,
 } from "@shared/index";
@@ -14,7 +18,8 @@ import LivePlayerName from "../components/LivePlayerName";
 import Overlay from "../components/Overlay";
 import { Scoreboard, StandingsStrip } from "../components/Scoreboard";
 import TotalPad from "../components/TotalPad";
-import { cricketGameLabel, GAME_LABELS } from "../lib/labels";
+import { DesktopUpdateCompact } from "../components/DesktopUpdate";
+import { boardNumberLabel, cricketGameLabel, GAME_LABELS } from "../lib/labels";
 import { useAutodartsInput } from "../lib/useAutodarts";
 
 interface Props {
@@ -61,6 +66,12 @@ export default function Match({
   const cricket = match.config.gameType === "cricket";
   const autodarts = inputSource === "autodarts";
   const hint = useMemo(() => hintForState(match), [match]);
+  const frozenCheckout =
+    match.config.gameType === "x01" &&
+    match.config.teamPlay === "team" &&
+    isCheckoutFrozen(match.currentLeg, idx);
+  const teamish = isTeamFormat(match.config);
+  const throwerSide = teamish ? sideLabel(match.config, sideOf(idx)) : null;
   const playing = match.status === "playing";
   const visitTotal = visit.reduce((s, d) => s + d.segment * d.multiplier, 0);
   const round = currentLegRound(match);
@@ -112,6 +123,11 @@ export default function Match({
         <div className="min-w-0 flex-1 text-center">
           <div className="text-[10px] font-black uppercase tracking-[0.35em] text-amber-glow">
             {gameTitle}
+            {match.config.teamPlay === "league"
+              ? " · Liga-Team"
+              : match.config.teamPlay === "team"
+                ? " · Team"
+                : ""}
             {offline ? "" : ` · ${code}`}
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
@@ -132,7 +148,7 @@ export default function Match({
             ) : null}
             {match.config.gameType === "shanghai" ? (
               <span className="rounded-xl bg-ink-800 px-3 py-1 text-sm font-bold text-slate-200">
-                Nächste Zahl {throwerLeg?.nextTarget}
+                Nächste Zahl {boardNumberLabel(throwerLeg?.nextTarget)}
               </span>
             ) : null}
           </div>
@@ -164,8 +180,13 @@ export default function Match({
           <div className="flex items-end justify-between gap-3">
             <div className="min-w-0">
               <div className="text-[10px] font-black uppercase tracking-[0.35em] text-amber-glow">Wirft</div>
+              {throwerSide ? (
+                <div className="truncate text-[11px] font-bold uppercase tracking-[0.16em] text-amber-glow/80">
+                  {throwerSide}
+                </div>
+              ) : null}
               <LivePlayerName
-                player={player}
+                player={throwerSide ? { ...player, teamName: null } : player}
                 nameClassName="truncate font-display text-2xl leading-none text-white sm:text-3xl"
               />
             </div>
@@ -185,7 +206,7 @@ export default function Match({
               )}
               {match.config.gameType === "shanghai" && (
                 <div className="text-sm text-amber-glow">
-                  {throwerLeg?.shanghaiScore} Pkt · Zahl {throwerLeg?.nextTarget}
+                  {throwerLeg?.shanghaiScore} Pkt · Zahl {boardNumberLabel(throwerLeg?.nextTarget)}
                 </div>
               )}
             </div>
@@ -210,7 +231,15 @@ export default function Match({
               {match.lastEvent ?? `${knockedNames.join(" und ")} zurück auf 0!`}
             </p>
           )}
-          {hint && <p className="mt-1 text-sm font-semibold text-amber-glow">Checkout {hint}</p>}
+          {frozenCheckout ? (
+            <p className="mt-1 text-sm font-semibold text-crimson">
+              Ausmachen gesperrt – Partner hat mehr Rest als jedes gegnerische Team
+            </p>
+          ) : hint && hint !== "Ausmachen gesperrt" ? (
+            <p className="mt-1 text-sm font-semibold text-amber-glow">Checkout {hint}</p>
+          ) : hint ? (
+            <p className="mt-1 text-sm font-semibold text-crimson">{hint}</p>
+          ) : null}
         </div>
         {isHost && playing && isBullUpDecidingLeg(match) && (
           <button
@@ -391,6 +420,7 @@ export default function Match({
             {!offline && !lanUrls.length && (
               <div className="mt-4 text-sm text-slate-400">Raum-ID {code}</div>
             )}
+            <DesktopUpdateCompact />
             <button className="pad-btn mt-5 w-full bg-ink-600" onClick={() => setSettings(false)}>
               Schließen
             </button>
