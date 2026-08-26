@@ -56,17 +56,30 @@ function emit(patch: Partial<UpdateStatus> = {}): UpdateStatus {
     platform: lastStatus.platform ?? detectUpdatePlatform({ platform: process.platform, arch: process.arch }),
     ...patch,
   };
-  if (sender && !sender.isDestroyed()) {
-    sender.send("desktop:updateStatus", lastStatus);
+  const contents = sender;
+  if (contents && !contents.isDestroyed()) {
+    try {
+      contents.send("desktop:updateStatus", lastStatus);
+    } catch {
+      sender = null;
+    }
   }
   return lastStatus;
 }
 
 export function attachUpdateWindow(win: BrowserWindow): void {
-  sender = win.webContents;
-  win.on("closed", () => {
-    if (sender === win.webContents) sender = null;
-  });
+  if (win.isDestroyed()) return;
+  const contents = win.webContents;
+  sender = contents;
+  const clear = (): void => {
+    if (sender === contents) sender = null;
+  };
+  try {
+    contents.once("destroyed", clear);
+    win.once("closed", clear);
+  } catch {
+    sender = null;
+  }
 }
 
 export function currentUpdateStatus(): UpdateStatus {
@@ -378,7 +391,7 @@ $exe = ${JSON.stringify(exePath)}
 while (Get-Process -Id $pidToWait -ErrorAction SilentlyContinue) {
   Start-Sleep -Milliseconds 400
 }
-Start-Sleep -Milliseconds 700
+Start-Sleep -Seconds 2
 Start-Process -FilePath $exe
 Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
 `;
@@ -427,6 +440,12 @@ rm -f "$0"
   return helper;
 }
 
+let quitForUpdate: (() => void) | null = null;
+
+export function setQuitForUpdate(handler: () => void): void {
+  quitForUpdate = handler;
+}
+
 export async function applyUpdate(): Promise<UpdateStatus> {
   if (!pending) {
     return emit({ phase: "error", error: "Kein geladenes Update. Zuerst Aktualisieren drücken." });
@@ -453,7 +472,13 @@ export async function applyUpdate(): Promise<UpdateStatus> {
       spawnDetached("sh", [helper]);
     }
     setTimeout(() => {
-      app.quit();
+      try {
+        app.releaseSingleInstanceLock();
+      } catch {
+        /* ignore */
+      }
+      if (quitForUpdate) quitForUpdate();
+      else app.exit(0);
     }, 200);
     return currentUpdateStatus();
   } catch (err) {

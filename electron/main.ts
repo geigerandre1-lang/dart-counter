@@ -31,6 +31,7 @@ import {
   currentUpdateStatus,
   downloadUpdate,
   listUpdates,
+  setQuitForUpdate,
   startBackgroundUpdateCheck,
 } from "./update.js";
 
@@ -141,7 +142,12 @@ async function getStore(): Promise<StatsStore> {
   return localStore;
 }
 
+function windowAlive(win: BrowserWindow | null): win is BrowserWindow {
+  return Boolean(win && !win.isDestroyed());
+}
+
 async function loadClient(win: BrowserWindow): Promise<void> {
+  if (!windowAlive(win)) return;
   if (session?.mode === "offline" && session.origin) {
     try {
       await win.loadURL(session.origin);
@@ -150,6 +156,7 @@ async function loadClient(win: BrowserWindow): Promise<void> {
       console.error("UI vom lokalen Server konnte nicht geladen werden:", err);
     }
   }
+  if (!windowAlive(win)) return;
   await win.loadFile(clientIndex());
 }
 
@@ -287,12 +294,18 @@ function createWindow(): BrowserWindow {
   void loadClient(win);
 
   win.once("ready-to-show", () => {
-    win.show();
-    if (kiosk) win.setFullScreen(true);
-    else win.maximize();
+    if (!windowAlive(win)) return;
+    try {
+      win.show();
+      if (kiosk) win.setFullScreen(true);
+      else win.maximize();
+    } catch (err) {
+      console.error("Fenster konnte nicht angezeigt werden:", err);
+    }
   });
 
   win.webContents.on("before-input-event", (event, input) => {
+    if (!windowAlive(win)) return;
     if (input.type !== "keyDown") return;
     if (input.key === "F11") {
       event.preventDefault();
@@ -307,7 +320,7 @@ function createWindow(): BrowserWindow {
 
   win.webContents.on("render-process-gone", (_evt, details) => {
     console.error("Renderer beendet:", details.reason, details.exitCode);
-    if (quitting) return;
+    if (quitting || !windowAlive(win)) return;
     if (details.reason === "crashed" || details.reason === "oom" || details.reason === "killed") {
       win.reload();
     }
@@ -344,7 +357,7 @@ function registerIpc(): void {
     try {
       const next = await startOffline({ resume: Boolean(opts?.resume) });
       const win = mainWindow;
-      if (win && !win.isDestroyed()) {
+      if (windowAlive(win)) {
         setImmediate(() => {
           void loadClient(win);
         });
@@ -381,7 +394,7 @@ function registerIpc(): void {
   ipcMain.handle("desktop:disconnect", async () => {
     await disconnectSession();
     const win = mainWindow;
-    if (win && !win.isDestroyed()) {
+    if (windowAlive(win)) {
       setImmediate(() => {
         void loadClient(win);
       });
@@ -623,9 +636,41 @@ if (!gotLock) {
     app.disableHardwareAcceleration();
   }
 
+  process.on("uncaughtException", (err) => {
+    console.error("uncaughtException", err);
+    const destroyed =
+      err instanceof Error && /object has been destroyed/i.test(err.message);
+    if (quitting || destroyed) app.exit(0);
+  });
+
+  setQuitForUpdate(() => {
+    quitting = true;
+    try {
+      app.releaseSingleInstanceLock();
+    } catch {
+      /* ignore */
+    }
+    if (windowAlive(mainWindow)) {
+      try {
+        mainWindow.removeAllListeners();
+        mainWindow.destroy();
+      } catch {
+        /* ignore */
+      }
+    }
+    mainWindow = null;
+    const force = setTimeout(() => app.exit(0), 4000);
+    void Promise.all([shutdownOwnedServer(), closeLocalStore()]).finally(() => {
+      clearTimeout(force);
+      app.exit(0);
+    });
+  });
+
   app.on("second-instance", () => {
-    if (!mainWindow) {
+    if (quitting) return;
+    if (!windowAlive(mainWindow)) {
       mainWindow = createWindow();
+      attachUpdateWindow(mainWindow);
       return;
     }
     if (mainWindow.isMinimized()) mainWindow.restore();
@@ -634,6 +679,10 @@ if (!gotLock) {
   });
 
   app.on("window-all-closed", () => {
+    if (quitting) {
+      app.exit(0);
+      return;
+    }
     app.quit();
   });
 

@@ -2,6 +2,12 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.1.5] - 2026-08-26
+
+### Behoben
+
+- Windows: Nach „Aktualisieren“ stürzte die App mit „Object has been destroyed“ ab, weil das Fenster schon geschlossen war. Das Update beendet den Prozess jetzt sauber und startet die neue Exe.
+
 ## [1.1.4] - 2026-08-26
 
 ### Geändert
