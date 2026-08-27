@@ -55,6 +55,15 @@ export default defineConfig({
     emptyOutDir: true,
     sourcemap: true,
   },
+  // esbuild 0.28 refuses to downlevel destructuring for Vite's default safari14 target.
+  esbuild: {
+    supported: { destructuring: true },
+  },
+  optimizeDeps: {
+    esbuildOptions: {
+      supported: { destructuring: true },
+    },
+  },
   server: {
     host: true,
     port: 5173,

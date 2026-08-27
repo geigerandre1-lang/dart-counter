@@ -24,6 +24,7 @@ Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.
 ### Behoben
 
 - x01: bei 2 Spielern beginnt Spieler 2, bei mehr als 2 Spielern Spieler 1 — auch nach Wechsel von Cricket oder nach Ändern der Spielerzahl.
+- Desktop-Build mit esbuild 0.28 (Vite-Target Safari 14).
 
 ## [1.1.9] - 2026-08-27
 
