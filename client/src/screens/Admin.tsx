@@ -213,6 +213,7 @@ interface Props {
     autodartsUrl?: string;
   }) => void;
   onLogout: () => void;
+  onBack?: () => void;
 }
 
 export default function Admin({
@@ -230,6 +231,7 @@ export default function Admin({
   autodartsUrl = "",
   onSettingsSaved,
   onLogout,
+  onBack,
 }: Props) {
   const desktop = window.steeldartDesktop;
   const [players, setPlayers] = useState<RegisteredPlayer[]>([]);
@@ -322,6 +324,11 @@ export default function Admin({
     <div className="safe-pad mx-auto min-h-[70dvh] max-w-4xl px-4 py-6">
       <div className="flex items-start justify-between gap-3">
         <div>
+          {onBack ? (
+            <button type="button" className="mb-2 text-sm text-slate-400" onClick={onBack}>
+              ← Zurück zum Spiel
+            </button>
+          ) : null}
           <h1 className="font-display text-4xl">Admin</h1>
           <AppVersion className="mt-1" />
         </div>

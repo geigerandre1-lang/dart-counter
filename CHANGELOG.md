@@ -2,6 +2,29 @@
 
 Alle nennenswerten Änderungen an der App. Die Versionsnummer steht in `package.json`, im Dateinamen der portable Exe und in der Oberfläche.
 
+## [1.2.0] - 2026-08-27
+
+### Neu
+
+- Spielmodus **Highscore**: 7 Runden, höchste Punktzahl gewinnt. Persönlicher Rekord in der Statistik; Gratulation wenn er übertroffen wird.
+- Startbildschirm: Fußzeile mit Copyright, Impressum und Datenschutz; Admin- und Offline-Zugang dort statt über der Karte.
+- Admin-Anmeldung im Match-Menü.
+- Spielreihenfolge-Popup bei Rematch und bei mehreren Legs (Cricket, Elimination, Around the Clock, Shanghai, Highscore).
+
+### Geändert
+
+- x01: Standard Eingabe Gesamteingabe; Team-Beschreibungen.
+- Cricket / Elimination / Clock / Shanghai: immer 2 Spieler, Spieler 1 beginnt, kein Ausbullen, kein „Wirft zuerst“.
+- Around the Clock Nur Doubles/Triples: Zahlen werden nicht übersprungen.
+- Shanghai: Feld „Runden“; „Shanghai zählt nur Punkte“ entfällt.
+- QR-Code im Match in der Kopfzeile, verdeckt nicht mehr die Spielerleiste.
+- Shanghai, Elimination, Around the Clock, Highscore und Cricket: Anzeige folgt der festgelegten Wurfreihenfolge (erster Spieler oben bzw. links).
+- Dev-Tools: Vite 6.4.3, Vitest 3.2.7, esbuild 0.28.2 (Hostinger-Scan: Dev-Server-CVEs, nicht die produktive Node-App).
+
+### Behoben
+
+- x01: bei 2 Spielern beginnt Spieler 2, bei mehr als 2 Spielern Spieler 1 — auch nach Wechsel von Cricket oder nach Ändern der Spielerzahl.
+
 ## [1.1.9] - 2026-08-27
 
 ### Geändert

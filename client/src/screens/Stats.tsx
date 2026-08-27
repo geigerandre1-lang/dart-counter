@@ -198,6 +198,9 @@ export default function Stats({ apiBase, origin }: Props) {
                 <StatGrid stats={row.lifetime} />
                 <div className="mt-1 text-xs text-slate-500">
                   {row.lifetime.matches} Matches · {row.analyses.length} Analysen
+                  {row.lifetime.highscoreBest
+                    ? ` · Highscore ${row.lifetime.highscoreBest}`
+                    : ""}
                 </div>
               </button>
               {expanded && (

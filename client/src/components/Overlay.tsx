@@ -1,13 +1,23 @@
-import { AVERAGE_RULE_DE, computeMatchAnalysis, winnerLabel, type MatchState } from "@shared/index";
+import { AVERAGE_RULE_DE, computeMatchAnalysis, isTeamFormat, rankingThrowSequence, usesThrowOrderPopup, winnerLabel, type MatchState } from "@shared/index";
+import { useEffect, useState } from "react";
 import LivePlayerName from "./LivePlayerName";
 import StatGrid from "./StatGrid";
+import ThrowOrderPicker from "./ThrowOrderPicker";
+
+export interface HighscoreBeat {
+  playerId: string;
+  name: string;
+  previous: number;
+  current: number;
+}
 
 interface Props {
   match: MatchState;
   isHost?: boolean;
+  highscoreBeats?: HighscoreBeat[];
   onContinue: () => void;
   onSetStarter?: (playerIndex: number) => void;
-  onRematch: () => void;
+  onRematch: (throwSequence?: number[]) => void;
   onSetup: () => void;
   onUndo: () => void;
 }
@@ -15,12 +25,23 @@ interface Props {
 export default function Overlay({
   match,
   isHost = false,
+  highscoreBeats = [],
   onContinue,
   onSetStarter,
   onRematch,
   onSetup,
   onUndo,
 }: Props) {
+  const [pickingOrder, setPickingOrder] = useState(false);
+  const [sequence, setSequence] = useState<number[]>([]);
+
+  useEffect(() => {
+    setPickingOrder(false);
+    if (match.status === "matchOver" && usesThrowOrderPopup(match.config.gameType) && !isTeamFormat(match.config)) {
+      setSequence(rankingThrowSequence(match));
+    }
+  }, [match.id, match.status]);
+
   if (match.status === "playing") return null;
 
   if (match.status === "bullUp") {
@@ -92,6 +113,24 @@ export default function Overlay({
           </div>
         )}
 
+        {match.status === "matchOver" && highscoreBeats.length > 0 && (
+          <div className="mt-6 rounded-2xl border border-amber-glow/40 bg-amber-glow/10 p-4 text-left">
+            <div className="text-xs font-bold uppercase tracking-[0.3em] text-amber-glow">Neuer Highscore</div>
+            <div className="mt-3 grid gap-3">
+              {highscoreBeats.map((beat) => (
+                <div key={beat.playerId}>
+                  <div className="font-display text-2xl text-white">{beat.name}</div>
+                  <p className="mt-1 text-sm text-slate-300">
+                    Neuer Score <span className="font-bold text-amber-glow">{beat.current}</span>
+                    <span className="mx-2 text-slate-600">·</span>
+                    Alter Score {beat.previous}
+                  </p>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="mt-8 flex flex-col gap-3">
           {match.status !== "matchOver" && (
             <button className="pad-btn bg-amber-glow text-ink-950" onClick={onContinue}>
@@ -103,7 +142,17 @@ export default function Overlay({
               Rückgängig
             </button>
           )}
-          <button className="pad-btn bg-ink-600 text-white" onClick={onRematch}>
+          <button
+            className="pad-btn bg-ink-600 text-white"
+            onClick={() => {
+              if (usesThrowOrderPopup(match.config.gameType) && !isTeamFormat(match.config)) {
+                setSequence((cur) => (cur.length ? cur : rankingThrowSequence(match)));
+                setPickingOrder(true);
+                return;
+              }
+              onRematch();
+            }}
+          >
             Neues Match (gleiche Einstellungen)
           </button>
           {isHost && (
@@ -113,6 +162,21 @@ export default function Overlay({
           )}
         </div>
       </div>
+      {pickingOrder && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/60 p-6">
+          <ThrowOrderPicker
+            players={match.config.players}
+            sequence={sequence}
+            onChange={setSequence}
+            confirmLabel="Match starten"
+            onConfirm={() => {
+              setPickingOrder(false);
+              onRematch(sequence);
+            }}
+            onCancel={() => setPickingOrder(false)}
+          />
+        </div>
+      )}
     </div>
   );
 }

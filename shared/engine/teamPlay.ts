@@ -95,6 +95,21 @@ export function throwOrder(config: MatchConfig, firstThrowerIndex = config.first
   const n = Math.max(1, config.players?.length ?? 1);
   const groups = teamGroups(config);
   if (!isTeamFormat(config) || groups.length < 2) {
+    const seq = config.throwSequence;
+    if (seq?.length) {
+      const seen = new Set<number>();
+      const out: number[] = [];
+      for (const raw of seq) {
+        const i = Math.round(Number(raw));
+        if (!Number.isInteger(i) || i < 0 || i >= n || seen.has(i)) continue;
+        seen.add(i);
+        out.push(i);
+      }
+      for (let i = 0; i < n; i++) {
+        if (!seen.has(i)) out.push(i);
+      }
+      return out;
+    }
     return Array.from({ length: n }, (_, i) => i);
   }
   const start = Math.min(Math.max(0, firstThrowerIndex ?? 0), n - 1);

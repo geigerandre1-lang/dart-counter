@@ -83,6 +83,16 @@ export {
   teammateIndices,
   winnerLabel,
 } from "./engine/teamPlay.js";
+export {
+  applyThrowSequence,
+  defaultThrowSequence,
+  displayPlayerOrder,
+  HIGHSCORE_ROUNDS,
+  rankingThrowSequence,
+  sanitizeThrowSequence,
+  soloFirstThrowerForCount,
+  usesThrowOrderPopup,
+} from "./engine/throwSequence.js";
 export type {
   DeployMode,
   MonitorGameSnapshot,

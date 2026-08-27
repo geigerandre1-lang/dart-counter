@@ -38,6 +38,13 @@ import {
   uniqueSideCount,
   winnerLabel,
 } from "./teamPlay.js";
+import {
+  applyThrowSequence,
+  HIGHSCORE_ROUNDS,
+  sanitizeThrowSequence,
+  soloFirstThrowerForCount,
+  usesThrowOrderPopup,
+} from "./throwSequence.js";
 
 const MAX_UNDO = 80;
 
@@ -66,6 +73,7 @@ function initPlayer(config: MatchConfig): PlayerLegState {
     eliminated: false,
     nextTarget: 1,
     shanghaiScore: 0,
+    highscoreScore: 0,
     clockFinished: false,
   };
 }
@@ -105,7 +113,7 @@ export function createDefaultConfig(): MatchConfig {
     players: DEFAULT_PLAYERS.map((p) => ({ ...p })),
     firstThrowerIndex: 1,
     ...defaultMatchLength("x01"),
-    inputMode: "single",
+    inputMode: "total",
     inputSource: "pad",
     autodartsUrl: DEFAULT_AUTODARTS_URL,
     x01: { startScore: 501, inMode: "straight", outMode: "double" },
@@ -116,6 +124,7 @@ export function createDefaultConfig(): MatchConfig {
     teams: [],
     teamPlay: "solo",
     bullUpLastLeg: true,
+    throwSequence: [0, 1],
   };
 }
 
@@ -154,8 +163,10 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
     Math.max(2, Math.round(elimRaw?.target ?? 301)),
   );
   const endNumber = Math.min(20, Math.max(1, Math.round(raw.shanghai?.endNumber ?? 7)));
-  const legsToWinSet = Math.min(21, Math.max(1, Math.round(raw.legsToWinSet ?? 1)));
-  const setsToWin = Math.min(21, Math.max(1, Math.round(raw.setsToWin ?? 1)));
+  const legsToWinSet =
+    gameType === "highscore" ? 1 : Math.min(21, Math.max(1, Math.round(raw.legsToWinSet ?? 1)));
+  const setsToWin =
+    gameType === "highscore" ? 1 : Math.min(21, Math.max(1, Math.round(raw.setsToWin ?? 1)));
   let numbers = (raw.cricket?.numbers ?? [...STANDARD_CRICKET_NUMBERS])
     .filter((n) => Number.isInteger(n) && n >= 1 && n <= 20);
   numbers = [...new Set(numbers)];
@@ -170,15 +181,21 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
     while (players.length < need) players.push(emptySlot());
     players.splice(need);
   }
+  const seq = sanitizeThrowSequence(raw.throwSequence, players.length);
   const fallbackFirst =
-    teamPlay !== "solo" ? defaultTeamFirstThrower(playingTeamCount({ ...raw, gameType, teamPlay, players })) : players.length >= 2 ? 1 : 0;
+    teamPlay !== "solo"
+      ? defaultTeamFirstThrower(playingTeamCount({ ...raw, gameType, teamPlay, players }))
+      : soloFirstThrowerForCount(gameType, players.length);
   const hasFirst = Number.isInteger(raw.firstThrowerIndex);
-  const first = Math.min(
-    Math.max(0, hasFirst ? raw.firstThrowerIndex : fallbackFirst),
-    Math.max(0, players.length - 1),
-  );
-  let inputMode = raw.inputMode ?? "single";
-  if (gameType === "cricket" || gameType === "clock" || gameType === "shanghai" || gameType === "elimination") {
+  const first =
+    usesThrowOrderPopup(gameType) && teamPlay === "solo"
+      ? (seq[0] ?? 0)
+      : Math.min(
+          Math.max(0, hasFirst ? raw.firstThrowerIndex : fallbackFirst),
+          Math.max(0, players.length - 1),
+        );
+  let inputMode = raw.inputMode ?? "total";
+  if (gameType === "cricket" || gameType === "clock" || gameType === "shanghai" || gameType === "elimination" || gameType === "highscore") {
     inputMode = "single";
   }
   const inputSource: InputSource = raw.inputSource === "autodarts" ? "autodarts" : "pad";
@@ -210,24 +227,28 @@ export function normalizeConfig(raw: MatchConfig): MatchConfig {
           ? raw.clock.requireMode
           : "any",
     },
-    shanghai: { endNumber, shanghaiWins: raw.shanghai?.shanghaiWins !== false },
+    shanghai: { endNumber, shanghaiWins: true },
     teams: ((raw.teams ?? (raw as { clubs?: MatchConfig["teams"] }).clubs) ?? [])
       .filter((c) => c?.id && c?.name)
       .slice(0, 16)
       .map((c) => ({ id: c.id, name: c.name.trim() })),
     teamPlay,
-    bullUpLastLeg: raw.bullUpLastLeg !== false,
+    bullUpLastLeg: gameType === "x01" && raw.bullUpLastLeg !== false,
+    throwSequence: seq,
   };
 }
 
 export function createMatch(config: MatchConfig): MatchState {
   const normalized = normalizeConfig(config);
   const n = normalized.players.length;
+  const starter = usesThrowOrderPopup(normalized.gameType)
+    ? (normalized.throwSequence?.[0] ?? 0)
+    : normalized.firstThrowerIndex;
   return {
     id: newMatchId(),
     config: normalized,
     status: "playing",
-    currentLeg: createLeg(normalized, normalized.firstThrowerIndex),
+    currentLeg: createLeg(normalized, starter),
     matchVisits: [],
     legsWon: Array.from({ length: n }, () => 0),
     setsWon: Array.from({ length: n }, () => 0),
@@ -338,7 +359,11 @@ export function hydrateMatch(raw: MatchState): MatchState {
       knockedPlayerIds: raw?.currentLeg?.knockedPlayerIds ?? [],
       players:
         Array.isArray(raw?.currentLeg?.players) && raw.currentLeg.players.length === n
-          ? raw.currentLeg.players
+          ? raw.currentLeg.players.map((p, i) => ({
+              ...fallbackLeg.players[i]!,
+              ...p,
+              highscoreScore: p.highscoreScore ?? 0,
+            }))
           : fallbackLeg.players,
       firstThrowerIndex: raw?.currentLeg?.firstThrowerIndex ?? fallbackLeg.firstThrowerIndex,
       currentPlayerIndex: raw?.currentLeg?.currentPlayerIndex ?? fallbackLeg.currentPlayerIndex,
@@ -721,7 +746,8 @@ function applyClockDart(state: MatchState, dart: DartThrow): ActionResult {
   }
 
   if (!player.clockFinished && clockHit(dart, player.nextTarget, mode)) {
-    const { target, finished } = advanceClock(player.nextTarget, dart.multiplier);
+    const steps = mode === "any" ? dart.multiplier : 1;
+    const { target, finished } = advanceClock(player.nextTarget, steps);
     if (finished) {
       player.clockFinished = true;
       player.nextTarget = 26;
@@ -867,6 +893,59 @@ function completeShanghaiVisit(
 
 function finishShanghaiGame(state: MatchState): ActionResult {
   const scores = state.currentLeg.players.map((p) => p.shanghaiScore);
+  const max = Math.max(...scores);
+  const winners = scores.map((s, i) => (s === max ? i : -1)).filter((i) => i >= 0);
+  if (winners.length === 1) {
+    return completeLeg(state, winners[0]!);
+  }
+  state.currentLeg.shanghaiRound += 1;
+  state.currentLeg.roundVisits = 0;
+  state.lastEvent = `Gleichstand – weiter bis jemand führt (Runde ${state.currentLeg.shanghaiRound})`;
+  nextTurn(state);
+  return { ok: true, state };
+}
+
+function dartPoints(dart: DartThrow): number {
+  if (!dart.segment) return 0;
+  return dart.segment * dart.multiplier;
+}
+
+function applyHighscoreDart(state: MatchState, dart: DartThrow): ActionResult {
+  const next = clone(state);
+  const leg = next.currentLeg;
+  const idx = leg.currentPlayerIndex;
+  const player = leg.players[idx]!;
+  if (leg.currentVisit.length === 0) {
+    leg.visitStartSnapshot = clone(leg.players);
+  }
+  player.highscoreScore += dartPoints(dart);
+  leg.currentVisit.push(dart);
+  next.lastEvent = null;
+  if (leg.currentVisit.length >= 3) {
+    const visitScore = leg.currentVisit.reduce((sum, d) => sum + dartPoints(d), 0);
+    const visit: Visit = {
+      playerId: next.config.players[idx]!.id,
+      darts: [...leg.currentVisit],
+      total: visitScore,
+      kind: "darts",
+    };
+    recordVisit(next, visit);
+    leg.roundVisits += 1;
+    const active = activeIndices(leg).length;
+    if (leg.roundVisits >= active) {
+      if (leg.shanghaiRound >= HIGHSCORE_ROUNDS) {
+        return finishHighscoreGame(next);
+      }
+      leg.shanghaiRound += 1;
+      leg.roundVisits = 0;
+    }
+    nextTurn(next);
+  }
+  return { ok: true, state: next };
+}
+
+function finishHighscoreGame(state: MatchState): ActionResult {
+  const scores = state.currentLeg.players.map((p) => p.highscoreScore ?? 0);
   const max = Math.max(...scores);
   const winners = scores.map((s, i) => (s === max ? i : -1)).filter((i) => i >= 0);
   if (winners.length === 1) {
@@ -1036,6 +1115,7 @@ function completeLeg(state: MatchState, winnerIndex: number): ActionResult {
 }
 
 function shouldBullUpNext(state: MatchState): boolean {
+  if (state.config.gameType !== "x01") return false;
   if (state.config.bullUpLastLeg === false) return false;
   const need = Math.max(1, state.config.legsToWinSet);
   if (need < 2) return false;
@@ -1057,9 +1137,16 @@ function resetOpenVisit(leg: LegState): void {
 function startNextLeg(state: MatchState): MatchState {
   const n = state.config.players.length;
   const prevFirst = state.currentLeg.firstThrowerIndex ?? 0;
-  const nextFirst = isTeamFormat(state.config)
-    ? nextTeamFirstThrower(state.config, prevFirst)
-    : (prevFirst + 1) % n;
+  let nextFirst: number;
+  if (isTeamFormat(state.config)) {
+    nextFirst = nextTeamFirstThrower(state.config, prevFirst);
+  } else if (usesThrowOrderPopup(state.config.gameType)) {
+    const seq = sanitizeThrowSequence(state.config.throwSequence, n);
+    const pos = seq.indexOf(prevFirst);
+    nextFirst = seq[(pos >= 0 ? pos + 1 : 1) % seq.length]!;
+  } else {
+    nextFirst = (prevFirst + 1) % n;
+  }
   const resetLegs = state.status === "setOver";
   const next = clone(state);
   if (resetLegs) {
@@ -1092,6 +1179,8 @@ function applyThrow(state: MatchState, dart: DartThrow): ActionResult {
       return applyClockDart(state, dart);
     case "shanghai":
       return applyShanghaiDart(state, dart);
+    case "highscore":
+      return applyHighscoreDart(state, dart);
   }
 }
 
@@ -1100,7 +1189,13 @@ function applyTotal(state: MatchState, total: number): ActionResult {
     return { ok: false, error: "Unmögliche 3-Dart-Summe.", state };
   }
   const game = state.config.gameType;
-  if (game === "cricket" || game === "clock" || game === "shanghai" || game === "elimination") {
+  if (
+    game === "cricket" ||
+    game === "clock" ||
+    game === "shanghai" ||
+    game === "elimination" ||
+    game === "highscore"
+  ) {
     return { ok: false, error: "Gesamteingabe ist in diesem Spiel nicht möglich.", state };
   }
   if (state.currentLeg.currentVisit.length > 0) {
@@ -1136,7 +1231,7 @@ export function applyAction(state: MatchState, action: ClientAction): ActionResu
   if (action.type === "SET_INPUT_MODE") {
     const next = clone(state);
     const game = next.config.gameType;
-    if (game === "cricket" || game === "clock" || game === "shanghai" || game === "elimination") {
+    if (game === "cricket" || game === "clock" || game === "shanghai" || game === "elimination" || game === "highscore") {
       next.config.inputMode = "single";
     } else {
       next.config.inputMode = action.mode;
@@ -1207,7 +1302,10 @@ export function applyAction(state: MatchState, action: ClientAction): ActionResu
   }
 
   if (action.type === "REMATCH") {
-    const next = createMatch(state.config);
+    const config = action.throwSequence
+      ? applyThrowSequence(state.config, action.throwSequence)
+      : state.config;
+    const next = createMatch(config);
     return { ok: true, state: next };
   }
 
@@ -1272,7 +1370,7 @@ export function lastVisitForPlayer(state: MatchState, playerId: string): Visit |
 
 /** Current visit-round of the leg (1-based). Shanghai uses the number being thrown. */
 export function currentLegRound(state: MatchState): number {
-  if (state.config.gameType === "shanghai") {
+  if (state.config.gameType === "shanghai" || state.config.gameType === "highscore") {
     return Math.max(1, state.currentLeg.shanghaiRound || 1);
   }
   const n = Math.max(1, state.config.players.length);

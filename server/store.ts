@@ -72,6 +72,7 @@ export interface SpieltagDetail extends SpieltagListItem {
 export interface LifetimeRow extends PlayerVisitStats {
   playerId: string;
   matches: number;
+  highscoreBest: number;
 }
 
 export interface PlayerStatsView {
@@ -300,6 +301,7 @@ const PLAYER_STAT_COLUMNS: Array<[string, string]> = [
   ["checkout_attempts", "INTEGER NOT NULL DEFAULT 0"],
   ["highest_visit", "INTEGER NOT NULL DEFAULT 0"],
   ["score_26", "INTEGER NOT NULL DEFAULT 0"],
+  ["highscore_best", "INTEGER NOT NULL DEFAULT 0"],
 ];
 
 function tableColumns(db: MiniDb, table: string): Set<string> {
@@ -621,6 +623,7 @@ function lifetimeFromRow(row: Record<string, unknown>): LifetimeRow {
     checkoutPercent: checkoutAttempts > 0 ? (100 * checkoutHits) / checkoutAttempts : 0,
     highestVisit: num(row.highest_visit),
     score26: num(row.score_26),
+    highscoreBest: num(row.highscore_best),
     average: dartsThrown > 0 ? (3 * totalPoints) / dartsThrown : 0,
   };
 }
@@ -1084,7 +1087,7 @@ export class StatsStore {
   }
 
   private emptyLifetime(playerId: string): LifetimeRow {
-    return { playerId, matches: 0, ...emptyVisitStats() };
+    return { playerId, matches: 0, highscoreBest: 0, ...emptyVisitStats() };
   }
 
   getLifetime(playerId: string): LifetimeRow {
@@ -1501,7 +1504,8 @@ export class StatsStore {
           checkout_hits = checkout_hits + ?,
           checkout_attempts = checkout_attempts + ?,
           highest_visit = MAX(highest_visit, ?),
-          score_26 = score_26 + ?
+          score_26 = score_26 + ?,
+          highscore_best = MAX(highscore_best, ?)
          WHERE player_id = ?`,
         stats.totalPoints,
         stats.dartsThrown,
@@ -1526,6 +1530,9 @@ export class StatsStore {
         stats.checkoutAttempts,
         Math.max(life.highestVisit, stats.highestVisit),
         stats.score26,
+        state.config.gameType === "highscore"
+          ? (state.currentLeg.players[state.config.players.findIndex((p) => p.id === player.id)]?.highscoreScore ?? 0)
+          : 0,
         player.id,
       );
     }
@@ -1856,7 +1863,7 @@ ${blocks || "<p>Keine Spiele in diesem Spieltag.</p>"}
         matches_won = 0, matches_lost = 0, legs_won = 0, legs_lost = 0,
         first3_points = 0, first3_darts = 0, first9_points = 0, first9_darts = 0,
         highest_finish = 0, checkout_hits = 0, checkout_attempts = 0,
-        highest_visit = 0, score_26 = 0
+        highest_visit = 0, score_26 = 0, highscore_best = 0
        WHERE player_id = ?`,
       playerId,
     );
@@ -1874,7 +1881,7 @@ ${blocks || "<p>Keine Spiele in diesem Spieltag.</p>"}
         matches_won = 0, matches_lost = 0, legs_won = 0, legs_lost = 0,
         first3_points = 0, first3_darts = 0, first9_points = 0, first9_darts = 0,
         highest_finish = 0, checkout_hits = 0, checkout_attempts = 0,
-        highest_visit = 0, score_26 = 0`,
+        highest_visit = 0, score_26 = 0, highscore_best = 0`,
     );
   }
 
@@ -1930,6 +1937,7 @@ ${blocks || "<p>Keine Spiele in diesem Spieltag.</p>"}
       "highestFinish",
       "checkoutPercent",
       "highestVisit",
+      "highscoreBest",
     ];
     const lines = [header.join(",")];
     for (const player of this.listPlayers()) {
@@ -1962,6 +1970,7 @@ ${blocks || "<p>Keine Spiele in diesem Spieltag.</p>"}
           life.highestFinish,
           life.checkoutPercent.toFixed(1),
           life.highestVisit,
+          life.highscoreBest,
         ].join(","),
       );
     }

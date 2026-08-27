@@ -15,12 +15,15 @@ import { useEffect, useMemo, useState } from "react";
 import DartPad from "../components/DartPad";
 import JoinQr from "../components/JoinQr";
 import LivePlayerName from "../components/LivePlayerName";
-import Overlay from "../components/Overlay";
+import Overlay, { type HighscoreBeat } from "../components/Overlay";
 import { Scoreboard, StandingsStrip } from "../components/Scoreboard";
 import TotalPad from "../components/TotalPad";
 import { DesktopUpdateCompact } from "../components/DesktopUpdate";
+import AdminLoginForm from "../components/AdminLoginForm";
 import { boardNumberLabel, cricketGameLabel, GAME_LABELS } from "../lib/labels";
 import { useAutodartsInput } from "../lib/useAutodarts";
+import { adminApi, saveAdminToken } from "../lib/adminSession";
+import { fetchStats } from "../lib/statsApi";
 
 interface Props {
   match: MatchState;
@@ -32,10 +35,15 @@ interface Props {
   sound: boolean;
   error: string | null;
   isHost?: boolean;
+  apiBase?: string;
+  origin?: string | null;
+  adminToken?: string | null;
   onAction: (action: ClientAction) => void;
   onSound: (on: boolean) => void;
   onHome: () => void;
   onSetup: () => void;
+  onAdminToken?: (token: string | null) => void;
+  onOpenAdmin?: () => void;
 }
 
 export default function Match({
@@ -48,13 +56,23 @@ export default function Match({
   sound,
   error,
   isHost = false,
+  apiBase = "",
+  origin = null,
+  adminToken = null,
   onAction,
   onSound,
   onHome,
   onSetup,
+  onAdminToken,
+  onOpenAdmin,
 }: Props) {
   const [settings, setSettings] = useState(false);
   const [showPad, setShowPad] = useState(false);
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminError, setAdminError] = useState<string | null>(null);
+  const [adminBusy, setAdminBusy] = useState(false);
+  const [highscoreBests, setHighscoreBests] = useState<Record<string, number>>({});
   const [inputSource, setInputSource] = useState<"pad" | "autodarts">(
     match.config.inputSource === "autodarts" ? "autodarts" : "pad",
   );
@@ -103,6 +121,83 @@ export default function Match({
     setShowPad(false);
   }, [match.id]);
 
+  useEffect(() => {
+    if (match.config.gameType !== "highscore") {
+      setHighscoreBests({});
+      return;
+    }
+    let cancelled = false;
+    void fetchStats(apiBase, window.steeldartDesktop, origin)
+      .then((data) => {
+        if (cancelled) return;
+        const next: Record<string, number> = {};
+        for (const row of data.players ?? []) {
+          if (row.player.id) next[row.player.id] = row.lifetime.highscoreBest ?? 0;
+        }
+        setHighscoreBests(next);
+      })
+      .catch(() => {
+        if (!cancelled) setHighscoreBests({});
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [apiBase, match.id, match.config.gameType, origin]);
+
+  const highscoreBeats: HighscoreBeat[] = useMemo(() => {
+    if (match.config.gameType !== "highscore" || match.status !== "matchOver") return [];
+    return match.config.players.flatMap((p, i) => {
+      const current = match.currentLeg?.players[i]?.highscoreScore ?? 0;
+      const previous = p.id ? (highscoreBests[p.id] ?? 0) : 0;
+      if (previous > 0 && current > previous) {
+        return [{ playerId: p.id, name: p.name, previous, current }];
+      }
+      return [];
+    });
+  }, [highscoreBests, match]);
+
+  async function loginAdmin() {
+    setAdminBusy(true);
+    setAdminError(null);
+    const desktop = window.steeldartDesktop;
+    try {
+      if (desktop?.adminLogin) {
+        const result = await desktop.adminLogin(adminPassword);
+        if (!result.ok) {
+          setAdminError(result.error);
+          return;
+        }
+        saveAdminToken(result.token);
+        onAdminToken?.(result.token);
+        setAdminPassword("");
+        setAdminOpen(false);
+        setSettings(false);
+        onOpenAdmin?.();
+        return;
+      }
+      const res = await fetch(adminApi(apiBase, "/api/admin/login"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: adminPassword.trim() }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; token?: string };
+      if (!res.ok || !data.ok || !data.token) {
+        setAdminError("Passwort falsch");
+        return;
+      }
+      saveAdminToken(data.token);
+      onAdminToken?.(data.token);
+      setAdminPassword("");
+      setAdminOpen(false);
+      setSettings(false);
+      onOpenAdmin?.();
+    } catch {
+      setAdminError("Server nicht erreichbar.");
+    } finally {
+      setAdminBusy(false);
+    }
+  }
+
   function chooseSource(source: "pad" | "autodarts") {
     setInputSource(source);
     setShowPad(false);
@@ -131,12 +226,16 @@ export default function Match({
             {offline ? "" : ` · ${code}`}
           </div>
           <div className="mt-1 flex flex-wrap items-center justify-center gap-2">
+            {match.config.gameType !== "highscore" ? (
+              <>
             <span className="rounded-xl bg-ink-800 px-3 py-1 text-sm font-bold text-slate-200">
               Satz {match.currentSet}
             </span>
             <span className="rounded-xl bg-ink-800 px-3 py-1 text-sm font-bold text-slate-200">
               Leg {match.currentLegInSet}
             </span>
+              </>
+            ) : null}
             <span className="rounded-xl bg-amber-glow px-4 py-1 font-display text-2xl leading-none text-ink-950 sm:text-3xl">
               Runde {round}
             </span>
@@ -151,24 +250,26 @@ export default function Match({
                 Nächste Zahl {boardNumberLabel(throwerLeg?.nextTarget)}
               </span>
             ) : null}
+            {match.config.gameType === "highscore" ? (
+              <span className="rounded-xl bg-ink-800 px-3 py-1 text-sm font-bold text-slate-200">
+                {throwerLeg?.highscoreScore ?? 0} Pkt
+              </span>
+            ) : null}
           </div>
           {connected ? null : <div className="mt-1 text-xs text-crimson">getrennt…</div>}
         </div>
-        <button className="text-xs font-bold uppercase tracking-widest text-slate-400" onClick={() => setSettings(true)}>
-          Menü
-        </button>
+        <div className="flex items-center gap-3">
+          {joinUrl ? <JoinQr url={joinUrl} variant="header" /> : null}
+          <button className="text-xs font-bold uppercase tracking-widest text-slate-400" onClick={() => setSettings(true)}>
+            Menü
+          </button>
+        </div>
       </header>
 
-      {joinUrl && (
-        <div className="pointer-events-auto absolute right-3 top-[4.6rem] z-10 landscape:lg:right-4">
-          <JoinQr url={joinUrl} />
-        </div>
-      )}
-
-      <StandingsStrip state={match} className={joinUrl ? "pr-[8.5rem]" : ""} />
+      <StandingsStrip state={match} />
 
       <div className={`min-h-0 ${cricket ? "overflow-hidden" : ""}`}>
-        <Scoreboard state={match} />
+        <Scoreboard state={match} highscoreBests={highscoreBests} />
       </div>
 
       <div
@@ -208,6 +309,9 @@ export default function Match({
                 <div className="text-sm text-amber-glow">
                   {throwerLeg?.shanghaiScore} Pkt · Zahl {boardNumberLabel(throwerLeg?.nextTarget)}
                 </div>
+              )}
+              {match.config.gameType === "highscore" && (
+                <div className="text-sm text-amber-glow">{throwerLeg?.highscoreScore ?? 0} Pkt</div>
               )}
             </div>
           </div>
@@ -366,9 +470,10 @@ export default function Match({
       <Overlay
         match={match}
         isHost={isHost}
+        highscoreBeats={highscoreBeats}
         onContinue={() => onAction({ type: "ACKNOWLEDGE" })}
         onSetStarter={(playerIndex) => onAction({ type: "SET_LEG_STARTER", playerIndex })}
-        onRematch={() => onAction({ type: "REMATCH" })}
+        onRematch={(throwSequence) => onAction({ type: "REMATCH", throwSequence })}
         onSetup={onSetup}
         onUndo={() => onAction({ type: "UNDO" })}
       />
@@ -421,6 +526,45 @@ export default function Match({
               <div className="mt-4 text-sm text-slate-400">Raum-ID {code}</div>
             )}
             <DesktopUpdateCompact />
+            <div className="mt-4">
+              {adminToken ? (
+                <button
+                  type="button"
+                  className="pad-btn w-full bg-ink-700"
+                  onClick={() => {
+                    setSettings(false);
+                    onOpenAdmin?.();
+                  }}
+                >
+                  Admin öffnen
+                </button>
+              ) : !adminOpen ? (
+                <button
+                  type="button"
+                  className="w-full text-left text-xs tracking-wide text-slate-500 underline decoration-slate-700 underline-offset-4"
+                  onClick={() => {
+                    setAdminOpen(true);
+                    setAdminError(null);
+                  }}
+                >
+                  Admin
+                </button>
+              ) : (
+                <AdminLoginForm
+                  password={adminPassword}
+                  onPassword={setAdminPassword}
+                  onSubmit={() => void loginAdmin()}
+                  onCancel={() => {
+                    setAdminOpen(false);
+                    setAdminError(null);
+                    setAdminPassword("");
+                  }}
+                  busy={adminBusy}
+                  error={adminError}
+                  hint={window.steeldartDesktop ? "Online-Passwort oder lokales Admin-Passwort." : undefined}
+                />
+              )}
+            </div>
             <button className="pad-btn mt-5 w-full bg-ink-600" onClick={() => setSettings(false)}>
               Schließen
             </button>

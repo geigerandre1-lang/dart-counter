@@ -1,4 +1,4 @@
-export type GameType = "x01" | "cricket" | "elimination" | "clock" | "shanghai";
+export type GameType = "x01" | "cricket" | "elimination" | "clock" | "shanghai" | "highscore";
 
 export type InputMode = "single" | "total";
 export type InputSource = "pad" | "autodarts";
@@ -81,6 +81,11 @@ export interface MatchConfig {
   elimination: EliminationOptions;
   clock: ClockOptions;
   shanghai: ShanghaiOptions;
+  /**
+   * Solo throw order (player indices). Used by Cricket, Elimination, Clock, Shanghai, Highscore.
+   * Missing or invalid sequences fall back to 0…n-1.
+   */
+  throwSequence?: number[];
   /** Selected roster teams for the match (filter + labels). Default two when Liga-Team / Team. */
   teams: TeamRef[];
   /**
@@ -120,6 +125,7 @@ export interface PlayerLegState {
   eliminated: boolean;
   nextTarget: number;
   shanghaiScore: number;
+  highscoreScore: number;
   clockFinished: boolean;
 }
 
@@ -187,7 +193,7 @@ export type ClientAction =
   | { type: "CONFIRM_VISIT"; playerId: string }
   | { type: "UNDO" }
   | { type: "ACKNOWLEDGE" }
-  | { type: "REMATCH" }
+  | { type: "REMATCH"; throwSequence?: number[] }
   | { type: "SET_INPUT_MODE"; mode: InputMode }
   | { type: "SET_INPUT_SOURCE"; source: InputSource }
   | { type: "SET_LEG_STARTER"; playerIndex: number }

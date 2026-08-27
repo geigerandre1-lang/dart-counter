@@ -4,9 +4,10 @@ import { useEffect, useState } from "react";
 interface Props {
   url: string;
   compact?: boolean;
+  variant?: "card" | "header";
 }
 
-export default function JoinQr({ url, compact = true }: Props) {
+export default function JoinQr({ url, compact = true, variant = "card" }: Props) {
   const [dataUrl, setDataUrl] = useState<string>("");
   const [open, setOpen] = useState(false);
 
@@ -29,18 +30,28 @@ export default function JoinQr({ url, compact = true }: Props) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className={`rounded-2xl bg-white p-2 text-left text-ink-950 shadow-lg ${compact ? "w-[7.5rem]" : "w-44"}`}
-      >
-        {dataUrl ? (
-          <img src={dataUrl} alt="QR-Code zum Beitreten" className="h-auto w-full" />
-        ) : (
-          <div className="aspect-square w-full animate-pulse bg-slate-200" />
-        )}
-        <div className="mt-1 text-center text-[10px] font-bold uppercase tracking-wide">Mit Handy beitreten</div>
-      </button>
+      {variant === "header" ? (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className="text-xs font-bold uppercase tracking-widest text-slate-400"
+        >
+          QR
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setOpen(true)}
+          className={`rounded-2xl bg-white p-2 text-left text-ink-950 shadow-lg ${compact ? "w-[7.5rem]" : "w-44"}`}
+        >
+          {dataUrl ? (
+            <img src={dataUrl} alt="QR-Code zum Beitreten" className="h-auto w-full" />
+          ) : (
+            <div className="aspect-square w-full animate-pulse bg-slate-200" />
+          )}
+          <div className="mt-1 text-center text-[10px] font-bold uppercase tracking-wide">Mit Handy beitreten</div>
+        </button>
+      )}
 
       {open && (
         <div

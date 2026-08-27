@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import AdminLoginForm from "../components/AdminLoginForm";
+import AppFooter from "../components/AppFooter";
 import AppVersion from "../components/AppVersion";
 import { DesktopUpdateCompact } from "../components/DesktopUpdate";
 import { saveAdminToken } from "../lib/adminSession";
@@ -152,7 +154,8 @@ export default function DesktopGate({
   };
 
   return (
-    <div className="relative mx-auto flex min-h-[70dvh] max-w-3xl flex-col justify-center gap-8 px-4 py-6">
+    <div className="mx-auto flex min-h-[70dvh] max-w-3xl flex-col px-4 py-6">
+      <div className="flex flex-1 flex-col justify-center gap-8">
       <header className="text-center">
         <div className="text-xs uppercase tracking-[0.45em] text-amber-glow">Steeldart</div>
         <h1 className="mt-2 font-display text-6xl text-white sm:text-7xl">Dart-Counter</h1>
@@ -220,70 +223,50 @@ export default function DesktopGate({
       {(error || adminError) && (
         <div className="rounded-2xl bg-crimson/20 px-4 py-3 text-center text-crimson">{adminError || error}</div>
       )}
-
-      <div className="absolute bottom-4 right-4 flex flex-col items-end gap-1 text-right">
-        {!adminOpen ? (
-          <button
-            type="button"
-            className="text-[11px] tracking-wide text-slate-600 underline decoration-slate-700 underline-offset-4 hover:text-slate-400"
-            onClick={() => {
-              setAdminOpen(true);
-              setAdminError(null);
-            }}
-          >
-            Admin
-          </button>
-        ) : (
-          <form
-            className="w-56 rounded-2xl border border-white/10 bg-ink-900/95 p-3 text-left"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void login();
-            }}
-          >
-            <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Admin-Login</div>
-            <p className="mt-1 text-[11px] text-slate-500">Online-Passwort oder lokales Admin-Passwort.</p>
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              placeholder="Passwort"
-              autoComplete="current-password"
-              className="mt-2 min-h-touch w-full rounded-xl bg-ink-950 px-3 text-sm outline-none ring-amber-glow/40 focus:ring"
-            />
-            <div className="mt-2 flex gap-2">
-              <button
-                type="submit"
-                disabled={adminBusy || !password}
-                className="min-h-touch flex-1 rounded-xl bg-ink-700 text-xs font-bold disabled:opacity-50"
-              >
-                Login
-              </button>
-              <button
-                type="button"
-                className="min-h-touch rounded-xl px-3 text-xs text-slate-500"
-                onClick={() => {
-                  setAdminOpen(false);
-                  setAdminError(null);
-                  setPassword("");
-                }}
-              >
-                Abbrechen
-              </button>
-            </div>
-          </form>
-        )}
-        {!showOffline && (
-          <button
-            type="button"
-            className="text-[11px] tracking-wide text-slate-600 underline decoration-slate-700 underline-offset-4 hover:text-slate-400 disabled:opacity-40"
-            disabled={busy}
-            onClick={() => setOfflineConfirm(true)}
-          >
-            Offline
-          </button>
-        )}
       </div>
+
+      <AppFooter
+        admin={
+          !adminOpen ? (
+            <button
+              type="button"
+              className="text-[11px] tracking-wide text-slate-600 underline decoration-slate-700 underline-offset-4 hover:text-slate-400"
+              onClick={() => {
+                setAdminOpen(true);
+                setAdminError(null);
+              }}
+            >
+              Admin
+            </button>
+          ) : (
+            <AdminLoginForm
+              password={password}
+              onPassword={setPassword}
+              onSubmit={() => void login()}
+              onCancel={() => {
+                setAdminOpen(false);
+                setAdminError(null);
+                setPassword("");
+              }}
+              busy={adminBusy}
+              error={adminError}
+              hint="Online-Passwort oder lokales Admin-Passwort."
+            />
+          )
+        }
+        extra={
+          !showOffline ? (
+            <button
+              type="button"
+              className="text-[11px] tracking-wide text-slate-600 underline decoration-slate-700 underline-offset-4 hover:text-slate-400 disabled:opacity-40"
+              disabled={busy}
+              onClick={() => setOfflineConfirm(true)}
+            >
+              Offline
+            </button>
+          ) : undefined
+        }
+      />
 
       {offlineConfirm && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6">

@@ -93,6 +93,7 @@ export const GAME_LABELS_DE: Record<GameType, string> = {
   elimination: "Elimination",
   clock: "Around the Clock",
   shanghai: "Shanghai",
+  highscore: "Highscore",
 };
 
 export interface PlayerVisitStats {
@@ -663,7 +664,7 @@ export function computeMatchReport(
 }
 
 function roundCountOf(state: MatchState): number {
-  if (state.config.gameType === "shanghai") {
+  if (state.config.gameType === "shanghai" || state.config.gameType === "highscore") {
     return Math.max(1, state.currentLeg.shanghaiRound || 1);
   }
   const n = Math.max(1, state.config.players.length);

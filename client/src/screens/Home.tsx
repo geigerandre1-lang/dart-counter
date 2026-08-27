@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import AdminLoginForm from "../components/AdminLoginForm";
+import AppFooter from "../components/AppFooter";
 import AppVersion from "../components/AppVersion";
-import { TOKEN_KEY } from "../lib/adminSession";
+import { TOKEN_KEY, adminApi } from "../lib/adminSession";
 
 interface Props {
   onCreate: (auth: { adminToken?: string; password?: string }) => void;
@@ -10,20 +12,6 @@ interface Props {
   apiBase?: string;
   onChangeMode?: () => void;
   onAdminToken?: (token: string | null) => void;
-}
-
-/** Same-origin /api on the public site — never the internal Node bind port from /api/info. */
-function adminApi(apiBase: string, path: string): string {
-  if (typeof location !== "undefined" && location.protocol !== "file:") {
-    if (!apiBase) return path;
-    try {
-      if (new URL(apiBase).hostname === location.hostname) return path;
-    } catch {
-      /* relative or invalid base */
-    }
-  }
-  if (!apiBase) return path;
-  return `${apiBase.replace(/\/+$/, "")}${path}`;
 }
 
 export default function Home({ onCreate, onJoin, error, serverUrl, apiBase = "", onChangeMode, onAdminToken }: Props) {
@@ -148,7 +136,8 @@ export default function Home({ onCreate, onJoin, error, serverUrl, apiBase = "",
   };
 
   return (
-    <div className="relative safe-pad mx-auto flex min-h-[100dvh] max-w-3xl flex-col justify-center gap-8 px-4 py-10">
+    <div className="safe-pad mx-auto flex min-h-[100dvh] max-w-3xl flex-col px-4 py-10">
+      <div className="flex flex-1 flex-col justify-center gap-8">
       <header className="text-center">
         {onChangeMode && (
           <button className="text-sm text-slate-400" onClick={onChangeMode}>
@@ -231,66 +220,39 @@ export default function Home({ onCreate, onJoin, error, serverUrl, apiBase = "",
           {adminError || error}
         </div>
       )}
+      </div>
 
-      {!adminToken && (
-        <div className="absolute bottom-4 right-4 text-right">
-          {!adminOpen ? (
-            <button
-              type="button"
-              className="text-[11px] tracking-wide text-slate-600 underline decoration-slate-700 underline-offset-4 hover:text-slate-400"
-              onClick={() => {
-                setAdminOpen(true);
-                setAdminError(null);
-              }}
-            >
-              Admin
-            </button>
-          ) : (
-            <form
-              className="w-64 rounded-2xl border border-white/10 bg-ink-900/95 p-3 text-left"
-              onSubmit={(e) => {
-                e.preventDefault();
-                void login();
-              }}
-            >
-              <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-slate-500">Admin-Login</div>
-              <input
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Passwort"
-                autoComplete="current-password"
-                className="mt-2 min-h-touch w-full rounded-xl bg-ink-950 px-3 text-sm outline-none ring-amber-glow/40 focus:ring"
+      <AppFooter
+        admin={
+          !adminToken ? (
+            !adminOpen ? (
+              <button
+                type="button"
+                className="text-[11px] tracking-wide text-slate-600 underline decoration-slate-700 underline-offset-4 hover:text-slate-400"
+                onClick={() => {
+                  setAdminOpen(true);
+                  setAdminError(null);
+                }}
+              >
+                Admin
+              </button>
+            ) : (
+              <AdminLoginForm
+                password={password}
+                onPassword={setPassword}
+                onSubmit={() => void login()}
+                onCancel={() => {
+                  setAdminOpen(false);
+                  setAdminError(null);
+                  setPassword("");
+                }}
+                busy={adminBusy}
+                error={adminError}
               />
-              {adminError && (
-                <p role="alert" className="mt-2 text-sm font-bold text-crimson">
-                  {adminError}
-                </p>
-              )}
-              <div className="mt-2 flex gap-2">
-                <button
-                  type="submit"
-                  disabled={adminBusy || !password.trim()}
-                  className="min-h-touch flex-1 rounded-xl bg-ink-700 text-xs font-bold disabled:opacity-50"
-                >
-                  Login
-                </button>
-                <button
-                  type="button"
-                  className="min-h-touch rounded-xl px-3 text-xs text-slate-500"
-                  onClick={() => {
-                    setAdminOpen(false);
-                    setAdminError(null);
-                    setPassword("");
-                  }}
-                >
-                  Abbrechen
-                </button>
-              </div>
-            </form>
-          )}
-        </div>
-      )}
+            )
+          ) : undefined
+        }
+      />
     </div>
   );
 }

@@ -1,18 +1,32 @@
 import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { CricketScoring, GameType, MatchConfig, TeamPlayMode } from "@shared/index";
-import { DEFAULT_AUTODARTS_URL, STANDARD_CRICKET_NUMBERS, TEAM_COUNT_OPTIONS, X01_PRESETS, defaultMatchLength, defaultTeamFirstThrower, fallbackTeamLabel, isTeamFormat, playingTeamCount, randomCricketSet, sideOf, supportsTeamPlay, teamSlotCount, toMatchPlayer } from "@shared/index";
+import {
+  DEFAULT_AUTODARTS_URL,
+  STANDARD_CRICKET_NUMBERS,
+  TEAM_COUNT_OPTIONS,
+  X01_PRESETS,
+  applyThrowSequence,
+  defaultMatchLength,
+  defaultTeamFirstThrower,
+  defaultThrowSequence,
+  fallbackTeamLabel,
+  isTeamFormat,
+  playingTeamCount,
+  randomCricketSet,
+  sideOf,
+  supportsTeamPlay,
+  teamSlotCount,
+  toMatchPlayer,
+  soloFirstThrowerForCount,
+  usesThrowOrderPopup,
+} from "@shared/index";
 import JoinQr from "../components/JoinQr";
-import { TEAM_PLAY_BLURBS, TEAM_PLAY_LABELS } from "../lib/labels";
+import ThrowOrderPicker from "../components/ThrowOrderPicker";
+import { CRICKET_TEAM_PLAY_BLURBS, GAME_BLURBS, GAME_LABELS, TEAM_PLAY_BLURBS, TEAM_PLAY_LABELS } from "../lib/labels";
 import { createPlayer, fetchPlayers, fetchTeams, type RegisteredPlayer, type TeamTree } from "../lib/statsApi";
 
-const GAMES: { id: GameType; title: string; blurb: string }[] = [
-  { id: "x01", title: "x01", blurb: "301 / 501 / 701 / 901" },
-  { id: "cricket", title: "Cricket", blurb: "15–20 + Bull · Normal, CutThroat oder No Score" },
-  { id: "elimination", title: "Elimination", blurb: "Aufzählen bis x01 – gleicher Score setzt Gegner auf 0" },
-  { id: "clock", title: "Around the Clock", blurb: "1 → 20 → Bull · D überspringt 1, T überspringt 2" },
-  { id: "shanghai", title: "Shanghai", blurb: "1 → 20 → Bull · S+D+T gewinnt" },
-];
+const GAMES: GameType[] = ["x01", "cricket", "elimination", "clock", "shanghai", "highscore"];
 
 interface Props {
   config: MatchConfig;
@@ -187,6 +201,9 @@ export default function Setup({
   const [newPassNr, setNewPassNr] = useState("");
   const [playerError, setPlayerError] = useState<string | null>(null);
   const [otherCode, setOtherCode] = useState("");
+  const [orderOpen, setOrderOpen] = useState(false);
+  const [startSequence, setStartSequence] = useState<number[]>([]);
+  const popupOrder = usesThrowOrderPopup(config.gameType);
   const teamsSelected = playingTeams.length > 0;
   const registryIds = new Set(registry.map((p) => p.id));
   const ready = teamsSelected
@@ -249,11 +266,11 @@ export default function Setup({
       id: players[i]?.id ?? "",
       name: players[i]?.name ?? "",
     }));
-    const fallbackFirst = count >= 2 ? 1 : 0;
     onChange({
       ...config,
       players: nextPlayers,
-      firstThrowerIndex: Math.min(config.firstThrowerIndex ?? fallbackFirst, count - 1),
+      firstThrowerIndex: soloFirstThrowerForCount(config.gameType, count),
+      throwSequence: defaultThrowSequence(count),
     });
   }
 
@@ -269,7 +286,7 @@ export default function Setup({
         ...config,
         teamPlay: "solo",
         players: nextPlayers,
-        firstThrowerIndex: Math.min(config.firstThrowerIndex ?? 1, Math.max(0, nextPlayers.length - 1)),
+        firstThrowerIndex: soloFirstThrowerForCount(config.gameType, nextPlayers.length),
       });
       return;
     }
@@ -334,6 +351,51 @@ export default function Setup({
     });
   }
 
+  function selectGame(id: GameType) {
+    if (id === config.gameType) return;
+    const popup = usesThrowOrderPopup(id);
+    let next: MatchConfig = {
+      ...config,
+      gameType: id,
+      ...defaultMatchLength(id),
+      inputMode: id === "x01" ? "total" : "single",
+      inputSource: id === "x01" ? "pad" : config.inputSource,
+      teamPlay: supportsTeamPlay(id) ? config.teamPlay ?? "solo" : "solo",
+    };
+    if (popup) {
+      const nextPlayers = Array.from({ length: 2 }, (_, i) => ({
+        id: players[i]?.id ?? "",
+        name: players[i]?.name ?? "",
+      }));
+      next = applyThrowSequence(
+        {
+          ...next,
+          players: nextPlayers,
+          firstThrowerIndex: 0,
+          bullUpLastLeg: false,
+        },
+        defaultThrowSequence(2),
+      );
+    } else {
+      next = {
+        ...next,
+        firstThrowerIndex: soloFirstThrowerForCount(id, next.players.length),
+        throwSequence: defaultThrowSequence(next.players.length),
+        bullUpLastLeg: id === "x01" ? config.bullUpLastLeg !== false : false,
+      };
+    }
+    onChange(next);
+  }
+
+  function requestStart() {
+    if (popupOrder && !isTeamFormat(config) && config.legsToWinSet > 1) {
+      setStartSequence(defaultThrowSequence(players.length));
+      setOrderOpen(true);
+      return;
+    }
+    onStart();
+  }
+
   const dartPad = config.inputSource !== "autodarts";
 
   return (
@@ -395,7 +457,7 @@ export default function Setup({
           <button
             className="min-h-touch rounded-2xl bg-amber-glow px-6 font-bold text-ink-950 disabled:opacity-50"
             disabled={!ready}
-            onClick={onStart}
+            onClick={requestStart}
           >
             Start
           </button>
@@ -405,24 +467,18 @@ export default function Setup({
       <section className="mb-6">
         <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Spiel</h2>
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-          {GAMES.map((g) => (
+          {GAMES.map((id) => (
             <button
-              key={g.id}
-              onClick={() =>
-                onChange({
-                  ...config,
-                  gameType: g.id,
-                  ...(g.id === config.gameType ? {} : defaultMatchLength(g.id)),
-                  inputMode: g.id === "x01" ? config.inputMode : "single",
-                  teamPlay: supportsTeamPlay(g.id) ? config.teamPlay ?? "solo" : "solo",
-                })
-              }
+              key={id}
+              onClick={() => selectGame(id)}
               className={`rounded-2xl p-4 text-left ${
-                config.gameType === g.id ? "bg-amber-glow text-ink-950" : "bg-ink-800"
+                config.gameType === id ? "bg-amber-glow text-ink-950" : "bg-ink-800"
               }`}
             >
-              <div className="font-display text-2xl">{g.title}</div>
-              <div className={`text-xs ${config.gameType === g.id ? "text-ink-800" : "text-slate-400"}`}>{g.blurb}</div>
+              <div className="font-display text-2xl">{GAME_LABELS[id]}</div>
+              <div className={`text-xs ${config.gameType === id ? "text-ink-800" : "text-slate-400"}`}>
+                {GAME_BLURBS[id]}
+              </div>
             </button>
           ))}
         </div>
@@ -597,7 +653,7 @@ export default function Setup({
               </Chip>
             ))}
           </div>
-          <p className="text-sm text-slate-400">{TEAM_PLAY_BLURBS[config.teamPlay ?? "solo"]}</p>
+          <p className="text-sm text-slate-400">{CRICKET_TEAM_PLAY_BLURBS[config.teamPlay ?? "solo"]}</p>
         </section>
       )}
 
@@ -703,10 +759,16 @@ export default function Setup({
               </Chip>
             ))}
           </div>
-          <p className="mt-3 text-sm text-slate-400">
-            Richtiges Doppel überspringt die nächste Zahl, richtiges Triple die nächsten zwei. Doppel 19 landet auf
-            Bull; Triple 19 oder Doppel/Triple 20 beendet ohne Bull.
-          </p>
+          {config.clock.requireMode === "any" ? (
+            <p className="mt-3 text-sm text-slate-400">
+              Richtiges Doppel überspringt die nächste Zahl, richtiges Triple die nächsten zwei. Doppel 19 landet auf
+              Bull; Triple 19 oder Doppel/Triple 20 beendet ohne Bull.
+            </p>
+          ) : (
+            <p className="mt-3 text-sm text-slate-400">
+              Nur das passende Segment zählt. Die Zahlen werden der Reihe nach gespielt, ohne Überspringen.
+            </p>
+          )}
         </section>
       )}
 
@@ -714,7 +776,7 @@ export default function Setup({
         <section className="mb-6 rounded-3xl bg-ink-800 p-5">
           <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Shanghai</h2>
           <label className="mb-4 block">
-            <span className="text-sm text-slate-400">Letzte Zahl (Standard 7)</span>
+            <span className="text-sm text-slate-400">Runden (Standardmäßig 7)</span>
             <input
               type="number"
               min={1}
@@ -724,12 +786,6 @@ export default function Setup({
               className="mt-1 min-h-touch w-full rounded-2xl bg-ink-950 px-4"
             />
           </label>
-          <Chip
-            active={config.shanghai.shanghaiWins}
-            onClick={() => onChange({ ...config, shanghai: { ...config.shanghai, shanghaiWins: !config.shanghai.shanghaiWins } })}
-          >
-            {config.shanghai.shanghaiWins ? "Shanghai (S+D+T) gewinnt sofort" : "Shanghai zählt nur Punkte"}
-          </Chip>
           <p className="mt-3 text-sm text-slate-400">
             Immer nach oben: nur die aktuelle Zahl zählt, danach die nächste (S6, T7, D8 in einer Aufnahme ist möglich).
             Nach 20 kommt Bull. Single + Double + Triple in einer Aufnahme (beliebige Zahlen der Folge) gewinnt sofort.
@@ -849,7 +905,7 @@ export default function Setup({
                 teams={teams}
                 playingTeams={playingTeams}
                 onPick={pickPlayer}
-                onFirst={() => onChange({ ...config, firstThrowerIndex: i })}
+                onFirst={popupOrder ? undefined : () => onChange({ ...config, firstThrowerIndex: i })}
               />
             ))}
           </div>
@@ -910,6 +966,7 @@ export default function Setup({
         )}
       </section>
 
+      {config.gameType !== "highscore" && (
       <section className="mb-6 rounded-3xl bg-ink-800 p-5">
         <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Legs &amp; Sätze</h2>
         <div className="grid gap-4 sm:grid-cols-2">
@@ -936,6 +993,7 @@ export default function Setup({
             />
           </label>
         </div>
+        {config.gameType === "x01" && (
         <label className="mt-5 flex min-h-touch items-center gap-3 rounded-2xl bg-ink-950 px-4">
           <input
             type="checkbox"
@@ -944,7 +1002,9 @@ export default function Setup({
           />
           <span>Letztes Leg ausbullen</span>
         </label>
+        )}
       </section>
+      )}
 
       <section className="mb-6 rounded-3xl bg-ink-800 p-5">
         <h2 className="mb-3 text-xs uppercase tracking-[0.25em] text-slate-400">Eingabe</h2>
@@ -1004,10 +1064,26 @@ export default function Setup({
       <button
         className="mb-8 min-h-kiosk w-full rounded-3xl bg-amber-glow font-display text-3xl text-ink-950 disabled:opacity-50"
         disabled={!ready}
-        onClick={onStart}
+        onClick={requestStart}
       >
         Match starten
       </button>
+      {orderOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6">
+          <ThrowOrderPicker
+            players={players}
+            sequence={startSequence}
+            onChange={setStartSequence}
+            confirmLabel="Match starten"
+            onConfirm={() => {
+              onChange(applyThrowSequence(config, startSequence));
+              setOrderOpen(false);
+              onStart();
+            }}
+            onCancel={() => setOrderOpen(false)}
+          />
+        </div>
+      )}
     </div>
   );
 }

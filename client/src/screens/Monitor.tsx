@@ -1,6 +1,7 @@
 import {
   cricketNumbers,
   currentLegRound,
+  displayPlayerOrder,
   formatDart,
   inGamePlayerName,
   isTeamFormat,
@@ -139,9 +140,10 @@ function MatchTile({ game }: { game: MonitorGameSnapshot }) {
           ? Array.from({ length: playingTeamCount(match.config) }, (_, side) => (
               <TeamPlate key={`side-${side}`} state={match} side={side} />
             ))
-          : players.map((player, index) => (
-              <PlayerPlate key={player.id || index} state={match} index={index} />
-            ))}
+          : displayPlayerOrder(match.config).map((index) => {
+              const player = players[index];
+              return <PlayerPlate key={player?.id || index} state={match} index={index} />;
+            })}
       </div>
 
       {banner ? <div className="pdc-banner">{banner}</div> : null}
@@ -316,6 +318,7 @@ function heroValue(state: MatchState, leg: PlayerLegState): string {
     if (leg.clockFinished) return "Fertig";
     return boardNumberLabel(leg.nextTarget);
   }
+  if (game === "highscore") return String(leg.highscoreScore ?? 0);
   return String(leg.shanghaiScore);
 }
 

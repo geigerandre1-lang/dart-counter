@@ -17,6 +17,7 @@ import { discoverServerInfo } from "./lib/statsApi";
 import Admin from "./screens/Admin";
 import DesktopGate from "./screens/DesktopGate";
 import Home from "./screens/Home";
+import Legal from "./screens/Legal";
 import Match from "./screens/Match";
 import Monitor from "./screens/Monitor";
 import Setup from "./screens/Setup";
@@ -25,6 +26,12 @@ import { playClick, playWin } from "./sound";
 import { RoomSocket } from "./ws";
 
 type Layout = "phone" | "tablet" | "kiosk";
+
+function legalFromHash(): "impressum" | "datenschutz" | null {
+  const hash = location.hash.replace(/^#/, "").toLowerCase();
+  if (hash === "impressum" || hash === "datenschutz") return hash;
+  return null;
+}
 
 function isFullscreenWindow(): boolean {
   return (
@@ -72,6 +79,8 @@ export default function App() {
   const [savedAdminPassword, setSavedAdminPassword] = useState("");
   const [autodartsUrl, setAutodartsUrl] = useState("");
   const [creatingHostRoom, setCreatingHostRoom] = useState(false);
+  const [matchAdmin, setMatchAdmin] = useState(false);
+  const [legal, setLegal] = useState<"impressum" | "datenschutz" | null>(() => legalFromHash());
   const originRef = useRef<string | null>(null);
   const pendingHostCreate = useRef(false);
   const hostPasswordRef = useRef<string | null>(null);
@@ -96,6 +105,12 @@ export default function App() {
     apply();
     window.addEventListener("resize", apply);
     return () => window.removeEventListener("resize", apply);
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => setLegal(legalFromHash());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
   const bindSocket = useCallback(() => {
@@ -530,8 +545,13 @@ export default function App() {
           sound={sound}
           error={error}
           isHost={Boolean(desktop) || Boolean(snap.isHost) || offline || snap.mode === "local"}
+          apiBase={apiBase}
+          origin={origin}
+          adminToken={adminToken}
           onAction={sendAction}
           onSound={toggleSound}
+          onAdminToken={applyAdminToken}
+          onOpenAdmin={() => setMatchAdmin(true)}
           onHome={
             offline || snap.mode === "local" || Boolean(desktop) || Boolean(snap.isHost)
               ? toSetup
@@ -539,6 +559,53 @@ export default function App() {
           }
           onSetup={toSetup}
         />
+      )}
+
+      {showMatch && matchAdmin && adminToken && (
+        <div className="fixed inset-0 z-50 overflow-auto bg-ink-950">
+          <Admin
+            apiBase={apiBase}
+            origin={origin}
+            token={adminToken}
+            showRooms={mode === "online"}
+            savedRemoteUrl={savedRemoteUrl}
+            offlinePort={offlinePort}
+            boardId={boardId}
+            boardName={boardName}
+            desktopSettings={Boolean(desktop)}
+            adminPasswordSet={adminPasswordSet}
+            savedAdminPassword={savedAdminPassword}
+            autodartsUrl={autodartsUrl}
+            onBack={() => setMatchAdmin(false)}
+            onSettingsSaved={(state) => {
+              setSavedRemoteUrl(state.savedRemoteUrl);
+              setOfflinePort(state.offlinePort);
+              setOnlineConfigured(Boolean(state.onlineConfigured ?? state.savedRemoteUrl.trim()));
+              if (state.boardId) setBoardId(state.boardId);
+              if (state.boardName) setBoardName(state.boardName);
+              if (typeof state.adminPasswordSet === "boolean") setAdminPasswordSet(state.adminPasswordSet);
+              if (typeof state.adminPassword === "string") setSavedAdminPassword(state.adminPassword);
+              if (typeof state.autodartsUrl === "string") setAutodartsUrl(state.autodartsUrl);
+            }}
+            onLogout={() => {
+              applyAdminToken(null);
+              setMatchAdmin(false);
+            }}
+          />
+        </div>
+      )}
+
+      {legal && (
+        <div className="fixed inset-0 z-[60] overflow-auto bg-ink-950">
+          <Legal
+            page={legal}
+            onClose={() => {
+              const path = `${location.pathname}${location.search}`;
+              history.replaceState(null, "", path || "/");
+              setLegal(null);
+            }}
+          />
+        </div>
       )}
     </div>
   );

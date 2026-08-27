@@ -9,6 +9,7 @@ export interface RegisteredPlayer extends Player {
 export interface LifetimeRow extends PlayerVisitStats {
   playerId: string;
   matches: number;
+  highscoreBest?: number;
 }
 
 export interface StoredMatchAnalysis {

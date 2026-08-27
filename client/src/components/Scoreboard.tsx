@@ -1,6 +1,7 @@
 import {
   cricketNumbers,
   currentLegRound,
+  displayPlayerOrder,
   formatVisit,
   isCheckoutFrozen,
   isTeamFormat,
@@ -20,16 +21,19 @@ import LivePlayerName from "./LivePlayerName";
 
 interface Props {
   state: MatchState;
+  highscoreBests?: Record<string, number>;
 }
 
 function PlayerCard({
   state,
   index,
   compact,
+  highscoreBests,
 }: {
   state: MatchState;
   index: number;
   compact?: boolean;
+  highscoreBests?: Record<string, number>;
 }) {
   const player = state.config.players[index];
   const leg = state.currentLeg?.players[index];
@@ -81,6 +85,7 @@ function PlayerCard({
             compact={compact}
             knocked={knocked}
             hideScore={game === "cricket" && state.config.cricket.scoring === "noScore"}
+            best={player.id ? highscoreBests?.[player.id] : undefined}
           />
           {frozen && (
             <p className="mt-1 text-[11px] font-bold uppercase tracking-[0.16em] text-crimson">Ausmachen gesperrt</p>
@@ -202,12 +207,14 @@ function Headline({
   compact,
   knocked,
   hideScore,
+  best,
 }: {
   game: MatchState["config"]["gameType"];
   leg: PlayerLegState;
   compact?: boolean;
   knocked?: boolean;
   hideScore?: boolean;
+  best?: number;
 }) {
   if (game === "x01") {
     return (
@@ -230,6 +237,16 @@ function Headline({
   if (game === "clock") {
     const t = leg.clockFinished ? "Fertig" : boardNumberLabel(leg.nextTarget);
     return <p className="num-display text-5xl text-amber-glow sm:text-7xl">{t}</p>;
+  }
+  if (game === "highscore") {
+    return (
+      <div>
+        <p className="num-display text-5xl text-amber-glow sm:text-7xl">{leg.highscoreScore ?? 0}</p>
+        {best != null && best > 0 ? (
+          <p className="mt-1 text-sm font-bold uppercase tracking-widest text-slate-400">Rekord {best}</p>
+        ) : null}
+      </div>
+    );
   }
   return (
     <div>
@@ -281,7 +298,7 @@ function CricketBoard({ state }: { state: MatchState }) {
   const teamHeaders = state.config.teamPlay === "team" && players.length >= 4;
   const columnIdxs = league
     ? Array.from({ length: playingTeamCount(state.config) }, (_, side) => sideIndices(side)[0])
-    : players.map((_, i) => i);
+    : displayPlayerOrder(state.config);
   const n = Math.max(1, columnIdxs.length);
   const scoring = state.config.cricket.scoring ?? "normal";
   const showScore = scoring !== "noScore";
@@ -434,10 +451,20 @@ function StandingsFigures({
   index: number;
   compact?: boolean;
 }) {
+  const game = state.config.gameType;
+  const num = compact ? "text-2xl sm:text-3xl" : "standings-num";
+  if (game === "highscore") {
+    const score = state.currentLeg?.players[index]?.highscoreScore ?? 0;
+    return (
+      <p className="leading-none">
+        <span className={`num-display text-amber-glow ${num}`}>{score}</span>
+        <span className="ml-1 text-[10px] font-bold uppercase tracking-widest text-slate-500">Pkt</span>
+      </p>
+    );
+  }
   const showSets = state.config.setsToWin > 1;
   const sets = state.setsWon[index] ?? 0;
   const legs = state.legsWon[index] ?? 0;
-  const num = compact ? "text-2xl sm:text-3xl" : "standings-num";
   if (showSets) {
     return (
       <p className="leading-none">
@@ -468,13 +495,16 @@ export function StandingsStrip({ state, className = "" }: Props & { className?: 
         index: sideIndices(side)[0],
         sub: sidePlayerNames(state.config, side),
       }))
-    : players.map((player, index) => ({
-        key: player.id || String(index),
-        label: player.name,
-        index,
-        sub: player.teamName ?? "",
-        player,
-      }));
+    : displayPlayerOrder(state.config).map((index) => {
+        const player = players[index];
+        return {
+          key: player?.id || String(index),
+          label: player?.name ?? `Spieler ${index + 1}`,
+          index,
+          sub: player?.teamName ?? "",
+          player,
+        };
+      });
   const n = Math.max(1, cells.length);
   return (
     <div className={`border-b border-white/10 bg-black/25 px-3 py-2 sm:px-4 landscape:lg:col-span-2 ${className}`}>
@@ -510,7 +540,7 @@ export function StandingsStrip({ state, className = "" }: Props & { className?: 
   );
 }
 
-export function Scoreboard({ state }: Props) {
+export function Scoreboard({ state, highscoreBests }: Props) {
   const round = currentLegRound(state);
   if (state.config.gameType === "cricket") {
     return (
@@ -529,8 +559,13 @@ export function Scoreboard({ state }: Props) {
         ? Array.from({ length: playingTeamCount(state.config) }, (_, side) => (
             <TeamBlock key={`side-${side}`} state={state} side={side} />
           ))
-        : (state.config.players ?? []).map((_, i) => (
-            <PlayerCard key={state.config.players[i]?.id ?? i} state={state} index={i} />
+        : displayPlayerOrder(state.config).map((i) => (
+            <PlayerCard
+              key={state.config.players[i]?.id ?? i}
+              state={state}
+              index={i}
+              highscoreBests={highscoreBests}
+            />
           ))}
     </div>
   );

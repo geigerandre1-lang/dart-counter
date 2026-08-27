@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { IMPOSSIBLE_HIGH_TOTALS, isPossibleVisitTotal } from "./darts.js";
 import { applyAction, createDefaultConfig, createMatch, currentLegRound, defaultMatchLength, normalizeConfig } from "./engine/match.js";
 import { isCheckoutFrozen, nextThrowerIndex, throwOrder } from "./engine/teamPlay.js";
+import { displayPlayerOrder, soloFirstThrowerForCount } from "./engine/throwSequence.js";
 import type { ClientAction, DartThrow, MatchConfig, MatchState } from "./types.js";
 
 function cfg(partial: Partial<MatchConfig> = {}): MatchConfig {
@@ -618,12 +619,12 @@ describe("around the clock", () => {
     expect(state.lastWinnerIndex).toBe(0);
   });
 
-  it("double-only mode ignores singles but still skips on a valid double", () => {
+  it("double-only mode ignores singles and advances one number on a valid double", () => {
     let state = createMatch(cfg({ gameType: "clock", clock: { requireMode: "double" } }));
     state = throwDart(state, "p1", { segment: 1, multiplier: 1 });
     expect(state.currentLeg.players[0]?.nextTarget).toBe(1);
     state = throwDart(state, "p1", { segment: 1, multiplier: 2 });
-    expect(state.currentLeg.players[0]?.nextTarget).toBe(3);
+    expect(state.currentLeg.players[0]?.nextTarget).toBe(2);
   });
 
   it("wrong number or miss does not advance", () => {
@@ -736,7 +737,7 @@ describe("default starter and ausbullen", () => {
     expect(createDefaultConfig().legsToWinSet).toBe(3);
     expect(createDefaultConfig().setsToWin).toBe(1);
     expect(defaultMatchLength("x01")).toEqual({ legsToWinSet: 3, setsToWin: 1 });
-    for (const game of ["cricket", "elimination", "clock", "shanghai"] as const) {
+    for (const game of ["cricket", "elimination", "clock", "shanghai", "highscore"] as const) {
       expect(defaultMatchLength(game)).toEqual({ legsToWinSet: 1, setsToWin: 1 });
     }
   });
@@ -1245,6 +1246,91 @@ describe("team throw order", () => {
     expect(state.currentLeg.currentPlayerIndex).toBe(4);
     state = missVisit(state, "c1");
     expect(state.currentLeg.currentPlayerIndex).toBe(1);
+  });
+});
+
+describe("highscore and throw sequence", () => {
+  it("starts popup games with Spieler 1", () => {
+    for (const game of ["cricket", "elimination", "clock", "shanghai", "highscore"] as const) {
+      const state = createMatch({ ...createDefaultConfig(), gameType: game });
+      expect(state.currentLeg.firstThrowerIndex).toBe(0);
+      expect(state.currentLeg.currentPlayerIndex).toBe(0);
+    }
+  });
+
+  it("adds visit points for 7 highscore rounds then finishes", () => {
+    let state = createMatch(cfg({ gameType: "highscore", legsToWinSet: 1, setsToWin: 1 }));
+    for (let round = 0; round < 7; round++) {
+      state = throwVisit(state, "p1", [
+        { segment: 20, multiplier: 3 },
+        { segment: 20, multiplier: 3 },
+        { segment: 20, multiplier: 3 },
+      ]);
+      state = missVisit(state, "p2");
+    }
+    expect(state.currentLeg.players[0]?.highscoreScore).toBe(7 * 180);
+    expect(state.status).toBe("matchOver");
+    expect(state.lastWinnerIndex).toBe(0);
+  });
+
+  it("rotates first thrower inside the throw sequence", () => {
+    let state = createMatch(
+      cfg({
+        gameType: "clock",
+        legsToWinSet: 3,
+        setsToWin: 1,
+        throwSequence: [0, 1],
+      }),
+    );
+    expect(state.currentLeg.firstThrowerIndex).toBe(0);
+    state.currentLeg.players[0]!.nextTarget = 25;
+    state = throwDart(state, "p1", { segment: 25, multiplier: 1 });
+    expect(state.status).toBe("legOver");
+    const next = applyAction(state, { type: "ACKNOWLEDGE" });
+    expect(next.ok).toBe(true);
+    if (!next.ok) return;
+    expect(next.state.currentLeg.firstThrowerIndex).toBe(1);
+    expect(next.state.currentLeg.currentPlayerIndex).toBe(1);
+  });
+
+  it("applies rematch throw sequence", () => {
+    let state = createMatch(cfg({ gameType: "clock", legsToWinSet: 1, setsToWin: 1 }));
+    state.currentLeg.players[0]!.nextTarget = 25;
+    state = throwDart(state, "p1", { segment: 25, multiplier: 1 });
+    expect(state.status).toBe("matchOver");
+    const rematch = applyAction(state, { type: "REMATCH", throwSequence: [1, 0] });
+    expect(rematch.ok).toBe(true);
+    if (!rematch.ok) return;
+    expect(rematch.state.currentLeg.firstThrowerIndex).toBe(1);
+    expect(rematch.state.config.throwSequence).toEqual([1, 0]);
+  });
+});
+
+describe("displayPlayerOrder", () => {
+  it("puts the first thrower on top after rematch sequence", () => {
+    const state = createMatch(
+      cfg({
+        gameType: "shanghai",
+        throwSequence: [1, 0],
+        firstThrowerIndex: 1,
+      }),
+    );
+    expect(displayPlayerOrder(state.config)).toEqual([1, 0]);
+  });
+
+  it("keeps x01 in roster order even when Spieler 2 starts", () => {
+    const state = createMatch(createDefaultConfig());
+    expect(state.config.firstThrowerIndex).toBe(1);
+    expect(displayPlayerOrder(state.config)).toEqual([0, 1]);
+  });
+});
+
+describe("soloFirstThrowerForCount", () => {
+  it("defaults x01 with 2 players to Spieler 2 and with 3+ to Spieler 1", () => {
+    expect(soloFirstThrowerForCount("x01", 2)).toBe(1);
+    expect(soloFirstThrowerForCount("x01", 3)).toBe(0);
+    expect(soloFirstThrowerForCount("x01", 4)).toBe(0);
+    expect(soloFirstThrowerForCount("cricket", 2)).toBe(0);
   });
 });
 
