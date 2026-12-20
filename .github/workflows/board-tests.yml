@@ -1,0 +1,20 @@
+name: Board tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+
+jobs:
+  board:
+    name: Scheibe
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: python3 -m pip install -r board/requirements.txt
+      - name: Test
+        run: python3 -m pytest board -q

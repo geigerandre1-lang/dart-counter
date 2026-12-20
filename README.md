@@ -305,3 +305,15 @@ npm test
 - **Shanghai** — 1→20→Bull; Shanghai (S+D+T) kann sofort gewinnen
 
 Eingabe: **Einzeleingabe** oder **Gesamteingabe** (0–180).
+
+## Eigene Kamera-Wertung (Scheibe)
+
+Unter `board/` liegt ein eigener lokaler Scorer für drei OV9732-Kameras. Er ersetzt Autodarts nicht automatisch. Simulation ohne Kameras:
+
+```bash
+cd board
+python3 -m pip install -r requirements.txt
+python3 -m scheibe --sim --host 0.0.0.0 --port 3181
+```
+
+Die Operator-Seite läuft auf Port **3181**. Unsichere Treffer bleiben zur Prüfung. `/api/state` hat dieselbe Form wie der bisherige Board-Manager, damit der Dart-Counter die bestätigten Würfe lesen kann. Details: `board/README.md`.

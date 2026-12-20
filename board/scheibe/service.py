@@ -202,6 +202,7 @@ class BoardService:
         self.last_error: str | None = None
         self.takeout_active = False
         self.connected = True
+        self.runtime: Any = None
 
     def health(self) -> dict[str, Any]:
         cameras, calibrated = self._camera_status()
@@ -213,6 +214,8 @@ class BoardService:
         }
 
     def _camera_status(self) -> tuple[int, bool]:
+        if self.runtime is not None:
+            return int(self.runtime.camera_count()), bool(self.runtime.calibrated())
         if self.mode == "sim":
             return 0, True
         live = _lazy_live_modules()
@@ -345,13 +348,17 @@ class BoardService:
                 self.last_error = None
                 return self.board_state()
             self._accept_locked(pending, final=pending.proposed, corrected=False)
-            return self.board_state()
+            state = self.board_state()
+        self._notify_runtime("accept")
+        return state
 
     def confirm(self) -> dict[str, Any]:
         with self._lock:
             pending = self._require_pending_locked()
             self._accept_locked(pending, final=pending.proposed, corrected=False)
-            return self.board_state()
+            state = self.board_state()
+        self._notify_runtime("accept")
+        return state
 
     def correct(self, payload: dict[str, Any] | None = None) -> dict[str, Any]:
         with self._lock:
@@ -359,7 +366,13 @@ class BoardService:
             if self.pending is not None:
                 pending = self.pending
                 self._accept_locked(pending, final=score, corrected=True)
-                return self.board_state()
+                state = self.board_state()
+            else:
+                state = None
+        if state is not None:
+            self._notify_runtime("correct")
+            return state
+        with self._lock:
             if not self.visit:
                 raise ServiceError("Kein Dart zum Korrigieren", 409)
             last = self.visit[-1]
@@ -376,7 +389,9 @@ class BoardService:
                 corrected=True,
                 action="correct",
             )
-            return self.board_state()
+            state = self.board_state()
+        self._notify_runtime("correct")
+        return state
 
     def void_last(self) -> dict[str, Any]:
         with self._lock:
@@ -395,7 +410,13 @@ class BoardService:
                 if self.takeout_active:
                     self.status = STATUS_TAKEOUT
                 self.last_error = None
-                return self.board_state()
+                state = self.board_state()
+            else:
+                state = None
+        if state is not None:
+            self._notify_runtime("void")
+            return state
+        with self._lock:
             if not self.visit:
                 raise ServiceError("Kein Dart zum Verwerfen", 409)
             removed = self.visit.pop()
@@ -409,7 +430,9 @@ class BoardService:
             )
             self.status = STATUS_HIT if self.visit else STATUS_READY
             self.last_error = None
-            return self.board_state()
+            state = self.board_state()
+        self._notify_runtime("void")
+        return state
 
     def takeout(self) -> dict[str, Any]:
         with self._lock:
@@ -436,7 +459,9 @@ class BoardService:
                 corrected=False,
                 action="takeout",
             )
-            return self.board_state()
+            state = self.board_state()
+        self._notify_runtime("takeout")
+        return state
 
     def reset(self) -> dict[str, Any]:
         with self._lock:
@@ -522,3 +547,11 @@ class BoardService:
     def remember_error(self, message: str) -> None:
         with self._lock:
             self.last_error = message
+
+    def _notify_runtime(self, action: str) -> None:
+        runtime = self.runtime
+        if runtime is None:
+            return
+        notify = getattr(runtime, "note_decision", None)
+        if callable(notify):
+            notify(action)

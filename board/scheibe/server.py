@@ -38,6 +38,11 @@ class SettingsBody(BaseModel):
     auto_accept: bool
 
 
+class CalibrateBody(BaseModel):
+    bull: list[float]
+    twenty: list[float]
+
+
 def _payload(model: BaseModel) -> dict[str, Any]:
     data = model.model_dump(exclude_none=True)
     return data
@@ -57,6 +62,23 @@ def create_app(
     )
     app = FastAPI(title="Scheibe", version="0.1.0")
     app.state.board = board
+    app.state.runtime = None
+
+    @app.on_event("startup")
+    def start_runtime() -> None:
+        if mode != "live" or board.runtime is not None:
+            return
+        from scheibe.runtime import LiveRuntime
+
+        runtime = LiveRuntime.open_live(board)
+        runtime.start()
+        app.state.runtime = runtime
+
+    @app.on_event("shutdown")
+    def stop_runtime() -> None:
+        runtime = app.state.runtime
+        if runtime is not None:
+            runtime.stop()
 
     def fail(exc: ServiceError) -> None:
         board.remember_error(exc.message)
@@ -138,6 +160,33 @@ def create_app(
     @app.post("/api/reset")
     def api_reset() -> dict[str, Any]:
         return board.reset()
+
+    @app.get("/api/cameras/{index}/frame.jpg")
+    def camera_frame(index: int) -> Response:
+        runtime = board.runtime
+        if runtime is None:
+            raise HTTPException(status_code=404, detail="Keine Live-Kamera")
+        jpeg = runtime.latest_jpeg(index)
+        if jpeg is None:
+            raise HTTPException(status_code=404, detail="Noch kein Kamerabild")
+        return Response(content=jpeg, media_type="image/jpeg")
+
+    @app.post("/api/calibrate/{index}")
+    def calibrate_camera(index: int, body: CalibrateBody) -> dict[str, Any]:
+        runtime = board.runtime
+        if runtime is None:
+            raise HTTPException(status_code=409, detail="Kalibrierung nur im Live-Modus")
+        if len(body.bull) != 2 or len(body.twenty) != 2:
+            raise HTTPException(status_code=400, detail="Bull und 20 brauchen je zwei Pixelwerte")
+        try:
+            return runtime.calibrate_camera(
+                index,
+                (float(body.bull[0]), float(body.bull[1])),
+                (float(body.twenty[0]), float(body.twenty[1])),
+            )
+        except Exception as exc:  # noqa: BLE001 — calibration errors go to the operator
+            board.remember_error(str(exc))
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.get("/favicon.ico")
     def favicon() -> Response:

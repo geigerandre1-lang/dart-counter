@@ -16,7 +16,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Scheibe Dartboard-Scorer")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--sim", action="store_true", help="Simulation ohne Kameras")
-    mode.add_argument("--live", action="store_true", help="Live-Kameras (später)")
+    mode.add_argument("--live", action="store_true", help="Drei USB-Kameras auswerten")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=3181)
     parser.add_argument(

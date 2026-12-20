@@ -16,6 +16,10 @@
   let multiplier = 1;
   let correcting = false;
   let lastBoard = null;
+  let liveMode = false;
+  let calibCamera = 0;
+  let calibBull = null;
+  let frameStamp = 0;
 
   function boardSvg() {
     return (
@@ -132,9 +136,50 @@
       camText.textContent = String(health.cameras);
       calText.textContent = health.calibrated ? "ja" : "nein";
       simPanel.hidden = health.mode !== "sim";
+      liveMode = health.mode === "live";
+      document.getElementById("calibPanel").hidden = !liveMode;
     }
-    ["cam1", "cam2", "cam3"].forEach(function (id) {
-      document.getElementById(id).innerHTML = boardSvg();
+    if (liveMode) {
+      frameStamp += 1;
+      ["cam1", "cam2", "cam3"].forEach(function (id, index) {
+        const host = document.getElementById(id);
+        let img = host.querySelector("img");
+        if (!img) {
+          img = document.createElement("img");
+          img.alt = "Kamera " + (index + 1);
+          img.addEventListener("click", function (ev) {
+            onCameraClick(index, img, ev);
+          });
+          host.innerHTML = "";
+          host.appendChild(img);
+        }
+        img.src = "/api/cameras/" + index + "/frame.jpg?t=" + frameStamp;
+      });
+    } else {
+      ["cam1", "cam2", "cam3"].forEach(function (id) {
+        document.getElementById(id).innerHTML = boardSvg();
+      });
+    }
+  }
+
+  function onCameraClick(index, img, ev) {
+    if (!liveMode || index !== calibCamera) return;
+    const rect = img.getBoundingClientRect();
+    if (!rect.width || !rect.height || !img.naturalWidth) return;
+    const x = ((ev.clientX - rect.left) / rect.width) * img.naturalWidth;
+    const y = ((ev.clientY - rect.top) / rect.height) * img.naturalHeight;
+    const hint = document.getElementById("calibHint");
+    if (!calibBull) {
+      calibBull = [x, y];
+      hint.textContent = "Als Nächstes: äußere Double-Kante der 20";
+      return;
+    }
+    const twenty = [x, y];
+    const bull = calibBull;
+    calibBull = null;
+    hint.textContent = "Kalibriere Kamera " + (index + 1) + " …";
+    post("/api/calibrate/" + index, { bull: bull, twenty: twenty }).then(function () {
+      hint.textContent = "Kamera " + (index + 1) + " gespeichert. Als Nächstes: Bull";
     });
   }
 
@@ -177,6 +222,18 @@
   });
   document.getElementById("btnTakeout").addEventListener("click", function () {
     post("/api/sim/takeout");
+  });
+
+  document.querySelectorAll("[data-cam]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      calibCamera = Number(btn.getAttribute("data-cam"));
+      calibBull = null;
+      document.querySelectorAll("[data-cam]").forEach(function (el) {
+        el.classList.toggle("active", el === btn);
+      });
+      document.getElementById("calibHint").textContent =
+        "Kamera " + (calibCamera + 1) + ": zuerst Bull tippen";
+    });
   });
 
   document.querySelectorAll("[data-sim]").forEach(function (btn) {
