@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <title>Scheibe — Operator</title>
+  <link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Scheibe</h1>
+      <p class="sub">Kamera-Scorer · Liga-Prüfung</p>
+    </div>
+    <div class="status-box" id="statusBox">
+      <span class="label">Status</span>
+      <strong id="statusText">bereit</strong>
+    </div>
+    <div class="meta">
+      <div>Modus: <strong id="modeText">sim</strong></div>
+      <div>Kameras: <strong id="camText">0</strong></div>
+      <div>Kalibriert: <strong id="calText">ja</strong></div>
+    </div>
+  </header>
+
+  <p class="error" id="errorText" hidden></p>
+
+  <main>
+    <section class="cameras" aria-label="Kameras">
+      <figure class="cam">
+        <figcaption>Kamera 1</figcaption>
+        <div class="cam-frame" id="cam1"></div>
+      </figure>
+      <figure class="cam">
+        <figcaption>Kamera 2</figcaption>
+        <div class="cam-frame" id="cam2"></div>
+      </figure>
+      <figure class="cam">
+        <figcaption>Kamera 3</figcaption>
+        <div class="cam-frame" id="cam3"></div>
+      </figure>
+    </section>
+
+    <section class="pending" id="pendingPanel">
+      <div class="pending-score">
+        <span class="label">Vorschlag</span>
+        <strong id="pendingScore">—</strong>
+        <span class="hint" id="pendingHint">Kein offener Dart</span>
+      </div>
+      <div class="pending-actions">
+        <button type="button" class="btn ok" id="btnConfirm">Bestätigen</button>
+        <button type="button" class="btn warn" id="btnCorrect">Korrigieren</button>
+        <button type="button" class="btn danger" id="btnVoid">Verwerfen</button>
+      </div>
+    </section>
+
+    <section class="visit">
+      <h2>Aufnahme</h2>
+      <ol id="visitList" class="visit-list">
+        <li class="empty">noch kein Dart</li>
+      </ol>
+    </section>
+
+    <section class="pad-wrap">
+      <h2>Korrektur</h2>
+      <div class="mult-row" id="multRow">
+        <button type="button" class="btn chip active" data-mult="1">Einfach</button>
+        <button type="button" class="btn chip" data-mult="2">Double</button>
+        <button type="button" class="btn chip" data-mult="3">Triple</button>
+        <button type="button" class="btn chip" data-special="bull">Bull</button>
+        <button type="button" class="btn chip" data-special="dbull">DBull</button>
+        <button type="button" class="btn chip" data-special="miss">Miss</button>
+      </div>
+      <div class="num-pad" id="numPad"></div>
+      <p class="hint">Zahl tippen, um den offenen oder letzten Dart zu setzen.</p>
+    </section>
+
+    <section class="sim" id="simPanel">
+      <h2>Simulation</h2>
+      <div class="sim-row">
+        <button type="button" class="btn" data-sim="T20">T20</button>
+        <button type="button" class="btn" data-sim="D20">D20</button>
+        <button type="button" class="btn" data-sim="S20">S20</button>
+        <button type="button" class="btn" data-sim="Bull">Bull</button>
+        <button type="button" class="btn" data-sim="DBull">DBull</button>
+        <button type="button" class="btn" data-sim="Miss">Miss</button>
+        <button type="button" class="btn takeout" id="btnTakeout">Takeout</button>
+      </div>
+      <label class="toggle">
+        <input type="checkbox" id="uncertainToggle">
+        Unsicherer Treffer (bleibt immer zur Prüfung)
+      </label>
+    </section>
+
+    <section class="journal">
+      <h2>Journal</h2>
+      <ol id="journalList" class="journal-list"></ol>
+    </section>
+  </main>
+
+  <script src="/web/app.js"></script>
+</body>
+</html>
